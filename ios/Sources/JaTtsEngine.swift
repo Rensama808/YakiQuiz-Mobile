@@ -563,17 +563,21 @@ final class JaTtsEngine: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDel
 
         // 3. Synthesize, then publish to both caches.
         var queryJsonPtr: UnsafeMutablePointer<CChar>?
-        let res: VoicevoxResultCode
-        if let kana {
-            // create_audio_query_from_kana preserves the explicit `'` accent nucleus.
-            res = kana.withCString { cKana in
-                voicevox_synthesizer_create_audio_query_from_kana(synth, cKana, style, &queryJsonPtr)
+        let res = {
+            if let kana {
+                // create_audio_query_from_kana preserves the explicit `'` accent nucleus.
+                let kRes = kana.withCString { cKana in
+                    voicevox_synthesizer_create_audio_query_from_kana(synth, cKana, style, &queryJsonPtr)
+                }
+                if kRes == VoicevoxResultCode(0) && queryJsonPtr != nil {
+                    return kRes
+                }
+                queryJsonPtr = nil
             }
-        } else {
-            res = chunk.withCString { cText in
+            return chunk.withCString { cText in
                 voicevox_synthesizer_create_audio_query(synth, cText, style, &queryJsonPtr)
             }
-        }
+        }()
         guard res == VoicevoxResultCode(0), let rawQueryPtr = queryJsonPtr else { return nil }
         let rawQuery = String(cString: rawQueryPtr)
         voicevox_string_free(rawQueryPtr)
