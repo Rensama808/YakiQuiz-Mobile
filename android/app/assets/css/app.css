@@ -220,11 +220,20 @@
   --pad-stroke: #EAEAEE;
 }
 
-/* STRICT HYPERGRYPH 0px ARCHITECTURAL GEOMETRY */
+/* v4.1.0 SKIN-AWARE GEOMETRY.
+   The strict 0px Hypergryph architecture is preserved verbatim for the
+   `tactical` skin (and its pseudo-elements). The new default `washi` and the
+   playful `sakura` skin opt into friendly radii through --r-card / --r-btn /
+   --r-pill, applied per-component in Section 8. box-sizing and the tap-highlight
+   reset stay universal so every skin shares the same box model. */
 *, *::before, *::after {
   box-sizing: border-box;
-  border-radius: 0px !important;
   -webkit-tap-highlight-color: transparent;
+}
+html[data-skin="tactical"] *,
+html[data-skin="tactical"] *::before,
+html[data-skin="tactical"] *::after {
+  border-radius: 0px !important;
 }
 
 html, body {
@@ -6808,4 +6817,1383 @@ body .fz-visual-seg .fz-vbtn[data-fz-step="large"] b { font-size: 19px; }
 
 /* =========================================================================
    End of section 7.
+   ========================================================================= */
+
+/* =========================================================================
+   SECTION 8 — v4.1.0 SWITCHABLE STUDY SKINS + NEW COMPONENTS
+   -------------------------------------------------------------------------
+   Three authoritative skins selected via html[data-skin]:
+     • washi    — 暖纸拿铁 · Warm Oat Paper + Muted Sage-Tea (NEW DEFAULT,
+                  also when no data-skin). Calm, airy, low-contrast study
+                  light — Apple Books / Craft / MUJI quiet luxury.
+     • sakura   — 晴空薄雾 · Airy Cool Mist + Soft Periwinkle Blue.
+                  Things 3 / BUSUU serene mist — breathable, never loud.
+     • tactical — 鹰角工业 · 极简战术风 (100% preserved original signature)
+
+   Token blocks below re-declare the full palette per skin so the cascade is
+   explicit and order-independent. Every font-size added in this section obeys
+   calc(Npx * var(--fz, 1)); the only fixed glyphs are decorative preview icons.
+   Dark-mode legibility is preserved across all three skins (each dark block
+   keeps high-contrast ink on its own charcoal/slate paper).
+   ========================================================================= */
+
+/* -------------------------------------------------------------------------
+   8.1 WASHI — light tokens (default :root + explicit washi)
+   暖纸拿铁 · Warm Oat Paper + Muted Sage-Tea. Smooth calm oat-ivory canvas
+   (NO dot grid), creamy soft cards, whisper-soft warm borders, desaturated
+   sage-tea accent — zero harsh black lines, zero neon glare.
+   ------------------------------------------------------------------------- */
+:root,
+html[data-skin="washi"] {
+  color-scheme: light;
+  --hg-volt: #6B8E78;
+  --hg-volt-d: #567662;
+  --hg-volt-bg: rgba(107, 142, 120, 0.11);
+  --hg-volt-soft: #5E7F6B;
+  --hg-black: #332F2B;
+  --hg-white: #FFFFFF;
+
+  --bg: #F6F4EF;
+  --bg2: #EFECE4;
+  --grid-line: rgba(154, 143, 120, 0.06);
+  --card: #FDFCF9;
+  --ink: #3A3531;
+  --ink2: #756D65;
+  --ink3: #9E968D;
+
+  --pink: #6B8E78;
+  --pink-d: #567662;
+  --pink-l: rgba(107, 142, 120, 0.11);
+  --pink-xl: rgba(107, 142, 120, 0.06);
+  --accent-ink: #FFFFFF;
+  --pink-border: rgba(107, 142, 120, 0.30);
+  --pink-shadow: 0 2px 8px rgba(107, 142, 120, 0.14);
+
+  --signal: #6B8E78;
+  --signal-ink: #FFFFFF;
+  --signal-tint: rgba(107, 142, 120, 0.10);
+  --signal-border: rgba(107, 142, 120, 0.30);
+
+  --line: rgba(58, 53, 49, 0.09);
+  --line-strong: rgba(58, 53, 49, 0.16);
+  --outline: #6B8E78;
+  --radius: 12px;
+  --shadow: 0 2px 12px rgba(58, 53, 49, 0.045);
+
+  --surface-2: #F3F0E9;
+  --surface-muted: #EFECE4;
+  --surface-soft: #F3F0E9;
+  --surface-tint: #F6F4EF;
+  --surface-bar: rgba(246, 244, 239, 0.94);
+  --surface-bar-alpha: rgba(246, 244, 239, 0.96);
+  --surface-floating: rgba(253, 252, 249, 0.95);
+  --surface-hover: #EDE9DF;
+
+  --ink-body: #4A443F;
+  --ink-explain: #5A534C;
+  --ink-warm: #756D65;
+  --ink-note: #8A8279;
+
+  --green: #4E8564;
+  --green-bg: #EEF6F1;
+  --green-border: #C8E2D2;
+  --green-active: #E2F0E8;
+  --red: #C45B53;
+  --red-bg: #FCF1F0;
+  --red-border: #F0CFCB;
+  --red-active: #F8E3E0;
+  --gold: #C28562;
+
+  --splash-top: #F6F4EF;
+  --splash-bottom: #EFECE4;
+  --splash-track: #E3DED2;
+  --track: #E7E2D6;
+  --track-accent: #6B8E78;
+  --switch-track: #D8D2C4;
+
+  --purple-bg: rgba(107, 142, 120, 0.10);
+  --purple-ink: #567662;
+  --mint-bg: #EFECE4;
+  --mint-ink: #4A443F;
+
+  --shade: rgba(58, 53, 49, 0.45);
+  --modal-shade: rgba(58, 53, 49, 0.55);
+  --toast-bg: #3A3531;
+  --toast-ink: #F6F4EF;
+
+  --seg-shadow: none;
+  --knob-shadow: none;
+  --slider-shadow: none;
+
+  --result-start: #4A443F;
+  --result-end: #57504A;
+  --result-outline: #4A443F;
+  --result-ink: #FDFCF9;
+
+  --pad-grid-outer: #A39C8F;
+  --pad-grid-inner: #E7E2D6;
+  --pad-ref: #B8B1A3;
+  --pad-stroke: #3A3531;
+
+  /* v4.1.0 skin tokens — ultra-refined low-contrast study palette */
+  --accent: #6B8E78;
+  --volt-ink: #FFFFFF;
+  --volt-soft: rgba(107, 142, 120, 0.11);
+  --volt-border: rgba(107, 142, 120, 0.30);
+  --accent-2: #C28562;
+  --accent-2-ink: #FFFFFF;
+  --accent-2-soft: rgba(194, 133, 98, 0.12);
+  --streak: #C28562;
+  --lip-drop: 2px;
+  --r-card: 14px;
+  --r-btn: 12px;
+  --r-pill: 999px;
+}
+
+/* -------------------------------------------------------------------------
+   8.2 WASHI — dark tokens (warm espresso slate paper, soft sage-tea primary)
+   ------------------------------------------------------------------------- */
+html[data-skin="washi"][data-theme="dark"],
+html:not([data-skin])[data-theme="dark"] {
+  color-scheme: dark;
+  --hg-volt: #81A88F;
+  --hg-volt-d: #567662;
+  --hg-volt-bg: rgba(129, 168, 143, 0.15);
+  --hg-volt-soft: #93B89F;
+  --hg-black: #121712;
+
+  --bg: #191816;
+  --bg2: #2C2925;
+  --grid-line: rgba(255, 255, 255, 0.025);
+  --card: #23211E;
+  --ink: #EBE6DF;
+  --ink2: #AEA69C;
+  --ink3: #7E776E;
+
+  --pink: #81A88F;
+  --pink-d: #81A88F;
+  --pink-l: rgba(129, 168, 143, 0.15);
+  --pink-xl: rgba(129, 168, 143, 0.08);
+  --accent-ink: #131B16;
+  --pink-border: rgba(129, 168, 143, 0.38);
+  --pink-shadow: 0 2px 10px rgba(0, 0, 0, 0.32);
+
+  --signal: #81A88F;
+  --signal-ink: #131B16;
+  --signal-tint: rgba(129, 168, 143, 0.13);
+  --signal-border: rgba(129, 168, 143, 0.38);
+
+  --line: #322F2A;
+  --line-strong: #423E37;
+  --outline: #81A88F;
+  --shadow: 0 1px 3px rgba(0, 0, 0, 0.24);
+
+  --surface-2: #2C2925;
+  --surface-muted: #262420;
+  --surface-soft: #2E2B26;
+  --surface-tint: #23211E;
+  --surface-bar: rgba(25, 24, 22, 0.92);
+  --surface-bar-alpha: rgba(25, 24, 22, 0.96);
+  --surface-floating: rgba(35, 33, 30, 0.94);
+  --surface-hover: #343029;
+
+  --ink-body: #DFD9D0;
+  --ink-explain: #D2CBC1;
+  --ink-warm: #AEA69C;
+  --ink-note: #8B847A;
+
+  --green: #8FBF9F;
+  --green-bg: rgba(143, 191, 159, 0.12);
+  --green-border: rgba(143, 191, 159, 0.32);
+  --green-active: rgba(143, 191, 159, 0.20);
+  --red: #E0A29C;
+  --red-bg: rgba(224, 162, 156, 0.12);
+  --red-border: rgba(224, 162, 156, 0.32);
+  --red-active: rgba(224, 162, 156, 0.20);
+  --gold: #D9A87E;
+
+  --splash-top: #191816;
+  --splash-bottom: #23211E;
+  --splash-track: #322F2A;
+  --track: #322F2A;
+  --track-accent: #81A88F;
+  --switch-track: #423E37;
+
+  --purple-bg: rgba(129, 168, 143, 0.14);
+  --purple-ink: #9CC3A9;
+  --mint-bg: #262420;
+  --mint-ink: #DFD9D0;
+
+  --shade: rgba(0, 0, 0, 0.72);
+  --modal-shade: rgba(0, 0, 0, 0.80);
+  --toast-bg: #EBE6DF;
+  --toast-ink: #191816;
+
+  --result-start: #23211E;
+  --result-end: #2C2925;
+  --result-outline: rgba(255, 255, 255, 0.14);
+  --result-ink: #EBE6DF;
+
+  --pad-grid-outer: #5C574E;
+  --pad-grid-inner: #322F2A;
+  --pad-ref: rgba(129, 168, 143, 0.38);
+  --pad-stroke: #EBE6DF;
+
+  --accent: #81A88F;
+  --volt-ink: #131B16;
+  --volt-soft: rgba(129, 168, 143, 0.15);
+  --volt-border: rgba(129, 168, 143, 0.38);
+  --accent-2: #D9A87E;
+  --accent-2-ink: #1E150D;
+  --accent-2-soft: rgba(217, 168, 126, 0.14);
+  --streak: #D9A87E;
+  --lip-drop: 2px;
+  --r-card: 14px;
+  --r-btn: 12px;
+  --r-pill: 999px;
+}
+
+/* -------------------------------------------------------------------------
+   8.3 SAKURA — light tokens (晴空薄雾 · Airy Cool Mist + Mist Periwinkle)
+   Clean calm mist canvas (no grid), airy white cards with whisper borders
+   and feather shadows, soft cool slate ink — Things 3 / BUSUU serenity.
+   ------------------------------------------------------------------------- */
+html[data-skin="sakura"] {
+  color-scheme: light;
+  --hg-volt: #5B82E6;
+  --hg-volt-d: #486CCA;
+  --hg-volt-bg: rgba(91, 130, 230, 0.10);
+  --hg-volt-soft: #4F76D6;
+  --hg-black: #2B3445;
+  --hg-white: #FFFFFF;
+
+  --bg: #F5F7FA;
+  --bg2: #EDF1F7;
+  --grid-line: rgba(43, 52, 69, 0.03);
+  --card: #FFFFFF;
+  --ink: #2B3445;
+  --ink2: #6B788E;
+  --ink3: #98A4B8;
+
+  --pink: #5B82E6;
+  --pink-d: #486CCA;
+  --pink-l: rgba(91, 130, 230, 0.10);
+  --pink-xl: rgba(91, 130, 230, 0.05);
+  --accent-ink: #FFFFFF;
+  --pink-border: rgba(91, 130, 230, 0.28);
+  --pink-shadow: 0 2px 8px rgba(91, 130, 230, 0.14);
+
+  --signal: #5B82E6;
+  --signal-ink: #FFFFFF;
+  --signal-tint: rgba(91, 130, 230, 0.09);
+  --signal-border: rgba(91, 130, 230, 0.28);
+
+  --line: rgba(43, 52, 69, 0.07);
+  --line-strong: rgba(43, 52, 69, 0.14);
+  --outline: #5B82E6;
+  --radius: 14px;
+  --shadow: 0 2px 14px rgba(43, 52, 69, 0.045);
+
+  --surface-2: #F1F4F9;
+  --surface-muted: #EDF1F7;
+  --surface-soft: #F1F4F9;
+  --surface-tint: #F5F7FA;
+  --surface-bar: rgba(245, 247, 250, 0.94);
+  --surface-bar-alpha: rgba(245, 247, 250, 0.96);
+  --surface-floating: rgba(255, 255, 255, 0.96);
+  --surface-hover: #E8EDF5;
+
+  --ink-body: #3C4659;
+  --ink-explain: #4A5568;
+  --ink-warm: #6B788E;
+  --ink-note: #8592A6;
+
+  --green: #3E8F6E;
+  --green-bg: #EDF8F3;
+  --green-border: #C2E5D6;
+  --green-active: #DFF2E9;
+  --red: #CC5B63;
+  --red-bg: #FDF1F2;
+  --red-border: #F2CCD0;
+  --red-active: #FAE0E2;
+  --gold: #D4954E;
+
+  --splash-top: #F5F7FA;
+  --splash-bottom: #EDF1F7;
+  --splash-track: #DDE3EE;
+  --track: #E2E8F1;
+  --track-accent: #5B82E6;
+  --switch-track: #CBD4E2;
+
+  --purple-bg: rgba(91, 130, 230, 0.10);
+  --purple-ink: #486CCA;
+  --mint-bg: #EDF1F7;
+  --mint-ink: #3C4659;
+
+  --shade: rgba(43, 52, 69, 0.45);
+  --modal-shade: rgba(43, 52, 69, 0.55);
+  --toast-bg: #2B3445;
+  --toast-ink: #F5F7FA;
+
+  --seg-shadow: none;
+  --knob-shadow: none;
+  --slider-shadow: none;
+
+  --result-start: #333D52;
+  --result-end: #3E4A63;
+  --result-outline: #333D52;
+  --result-ink: #FFFFFF;
+
+  --pad-grid-outer: #9AA6B8;
+  --pad-grid-inner: #E2E8F1;
+  --pad-ref: #AEB9C9;
+  --pad-stroke: #2B3445;
+
+  --accent: #5B82E6;
+  --volt-ink: #FFFFFF;
+  --volt-soft: rgba(91, 130, 230, 0.10);
+  --volt-border: rgba(91, 130, 230, 0.28);
+  --accent-2: #D4954E;
+  --accent-2-ink: #FFFFFF;
+  --accent-2-soft: rgba(212, 149, 78, 0.12);
+  --streak: #D4954E;
+  --wrong: #CC5B63;
+  --lip-drop: 2px;
+  --r-card: 14px;
+  --r-btn: 12px;
+  --r-pill: 999px;
+}
+
+/* -------------------------------------------------------------------------
+   8.4 SAKURA — dark tokens (soft twilight slate + gentle periwinkle glow)
+   ------------------------------------------------------------------------- */
+html[data-skin="sakura"][data-theme="dark"] {
+  color-scheme: dark;
+  --hg-volt: #7B9DF0;
+  --hg-volt-d: #486CCA;
+  --hg-volt-bg: rgba(123, 157, 240, 0.16);
+  --hg-volt-soft: #8FADF3;
+  --hg-black: #0D1119;
+
+  --bg: #141821;
+  --bg2: #242B3A;
+  --grid-line: rgba(255, 255, 255, 0.025);
+  --card: #1C222E;
+  --ink: #E6ECF5;
+  --ink2: #9AA6BC;
+  --ink3: #6E7A92;
+
+  --pink: #7B9DF0;
+  --pink-d: #7B9DF0;
+  --pink-l: rgba(123, 157, 240, 0.16);
+  --pink-xl: rgba(123, 157, 240, 0.08);
+  --accent-ink: #101626;
+  --pink-border: rgba(123, 157, 240, 0.38);
+  --pink-shadow: 0 2px 10px rgba(0, 0, 0, 0.36);
+
+  --signal: #7B9DF0;
+  --signal-ink: #101626;
+  --signal-tint: rgba(123, 157, 240, 0.14);
+  --signal-border: rgba(123, 157, 240, 0.38);
+
+  --line: #2A3242;
+  --line-strong: #3A445A;
+  --outline: #7B9DF0;
+  --shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+
+  --surface-2: #242B3A;
+  --surface-muted: #1F2634;
+  --surface-soft: #232A39;
+  --surface-tint: #1C222E;
+  --surface-bar: rgba(20, 24, 33, 0.92);
+  --surface-bar-alpha: rgba(20, 24, 33, 0.96);
+  --surface-floating: rgba(28, 34, 46, 0.95);
+  --surface-hover: #2A3244;
+
+  --ink-body: #DAE2EF;
+  --ink-explain: #CBD5E4;
+  --ink-warm: #9AA6BC;
+  --ink-note: #7E8AA0;
+
+  --green: #7FCBA8;
+  --green-bg: rgba(127, 203, 168, 0.12);
+  --green-border: rgba(127, 203, 168, 0.32);
+  --green-active: rgba(127, 203, 168, 0.20);
+  --red: #E89AA0;
+  --red-bg: rgba(232, 154, 160, 0.12);
+  --red-border: rgba(232, 154, 160, 0.32);
+  --red-active: rgba(232, 154, 160, 0.20);
+  --gold: #E0B077;
+
+  --splash-top: #141821;
+  --splash-bottom: #1C222E;
+  --splash-track: #2A3242;
+  --track: #2A3242;
+  --track-accent: #7B9DF0;
+  --switch-track: #3A445A;
+
+  --purple-bg: rgba(123, 157, 240, 0.14);
+  --purple-ink: #9DB8F5;
+  --mint-bg: #1F2634;
+  --mint-ink: #DAE2EF;
+
+  --shade: rgba(0, 0, 0, 0.72);
+  --modal-shade: rgba(0, 0, 0, 0.80);
+  --toast-bg: #E6ECF5;
+  --toast-ink: #141821;
+
+  --result-start: #1C222E;
+  --result-end: #242B3A;
+  --result-outline: rgba(255, 255, 255, 0.14);
+  --result-ink: #E6ECF5;
+
+  --pad-grid-outer: #566179;
+  --pad-grid-inner: #2A3242;
+  --pad-ref: rgba(123, 157, 240, 0.38);
+  --pad-stroke: #E6ECF5;
+
+  --accent: #7B9DF0;
+  --volt-ink: #101626;
+  --volt-soft: rgba(123, 157, 240, 0.16);
+  --volt-border: rgba(123, 157, 240, 0.38);
+  --accent-2: #E0B077;
+  --accent-2-ink: #201607;
+  --accent-2-soft: rgba(224, 176, 119, 0.14);
+  --streak: #E0B077;
+  --wrong: #E89AA0;
+  --lip-drop: 2px;
+  --r-card: 14px;
+  --r-btn: 12px;
+  --r-pill: 999px;
+}
+
+/* -------------------------------------------------------------------------
+   8.5 TACTICAL — light tokens (100% preserved original Hypergryph signature)
+   Re-declared verbatim so the washi :root default can never leak into it.
+   ------------------------------------------------------------------------- */
+html[data-skin="tactical"] {
+  color-scheme: light;
+  --hg-volt: #D4E100;
+  --hg-volt-d: #9EA800;
+  --hg-volt-bg: rgba(212, 225, 0, 0.14);
+  --hg-volt-soft: #C6D200;
+  --hg-black: #141416;
+  --hg-white: #FFFFFF;
+
+  --bg: #F4F4F2;
+  --bg2: #ECECE8;
+  --grid-line: rgba(24, 24, 27, 0.025);
+  --card: #FFFFFF;
+  --ink: #18181B;
+  --ink2: #55585F;
+  --ink3: #7A7C83;
+
+  --pink: #C5D100;
+  --pink-d: #8A9300;
+  --pink-l: #F3F6C8;
+  --pink-xl: #F9FBE6;
+  --accent-ink: #141416;
+  --pink-border: #DFE66A;
+  --pink-shadow: 0 2px 8px rgba(158, 168, 0, 0.16);
+
+  --signal: #D4E100;
+  --signal-ink: #141416;
+  --signal-tint: #F5F8D4;
+  --signal-border: #DFE66A;
+
+  --line: #E4E4DF;
+  --line-strong: #CFCFC8;
+  --outline: #9EA800;
+  --radius: 0px;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+
+  --surface-2: #F0F0EC;
+  --surface-muted: #ECECE8;
+  --surface-soft: #F0F0ED;
+  --surface-tint: #F7F7F4;
+  --surface-bar: rgba(250, 250, 248, 0.94);
+  --surface-bar-alpha: rgba(250, 250, 248, 0.96);
+  --surface-floating: rgba(255, 255, 255, 0.95);
+  --surface-hover: #EDEDE9;
+
+  --ink-body: #2A2A2E;
+  --ink-explain: #414146;
+  --ink-warm: #525257;
+  --ink-note: #6F7177;
+
+  --green: #18794E;
+  --green-bg: #ECF7F1;
+  --green-border: #B4DFCA;
+  --green-active: #DDF0E6;
+  --red: #C62828;
+  --red-bg: #FDF0F0;
+  --red-border: #F2C4C4;
+  --red-active: #F9DFDF;
+  --gold: #8A7600;
+
+  --splash-top: #F4F4F2;
+  --splash-bottom: #ECECE8;
+  --splash-track: #DCDCD6;
+  --track: #E5E5DF;
+  --track-accent: #D4E100;
+  --switch-track: #CFCFC9;
+
+  --purple-bg: #F5F8D4;
+  --purple-ink: #3F4400;
+  --mint-bg: #ECECE8;
+  --mint-ink: #414146;
+
+  --shade: rgba(20, 20, 24, 0.50);
+  --modal-shade: rgba(20, 20, 24, 0.60);
+  --toast-bg: #1B1B1F;
+  --toast-ink: #F4F4F2;
+
+  --seg-shadow: none;
+  --knob-shadow: none;
+  --slider-shadow: none;
+
+  --result-start: #232326;
+  --result-end: #2C2C30;
+  --result-outline: #232326;
+  --result-ink: #FFFFFF;
+
+  --pad-grid-outer: #9A9A96;
+  --pad-grid-inner: #E4E4DF;
+  --pad-ref: #B0B0AC;
+  --pad-stroke: #18181B;
+
+  --accent: #D4E100;
+  --volt-ink: #141416;
+  --volt-soft: rgba(212, 225, 0, 0.14);
+  --accent-2: #9EA800;
+  --accent-2-ink: #141416;
+  --accent-2-soft: rgba(212, 225, 0, 0.14);
+  --streak: #8A7600;
+  --lip-drop: 3px;
+  --r-card: 0px;
+  --r-btn: 0px;
+  --r-pill: 0px;
+}
+
+/* -------------------------------------------------------------------------
+   8.6 TACTICAL — dark tokens (100% preserved obsidian + Volt Yellow)
+   ------------------------------------------------------------------------- */
+html[data-skin="tactical"][data-theme="dark"] {
+  color-scheme: dark;
+  --hg-volt: #DCE846;
+  --hg-volt-d: #DCE846;
+  --hg-volt-bg: rgba(220, 232, 70, 0.14);
+  --hg-volt-soft: #C9D53C;
+
+  --bg: #111113;
+  --bg2: #17171A;
+  --grid-line: rgba(255, 255, 255, 0.022);
+  --card: #1A1A1E;
+  --ink: #EAEAEE;
+  --ink2: #ABABB4;
+  --ink3: #7D7D86;
+
+  --pink: #DCE846;
+  --pink-d: #DCE846;
+  --pink-l: rgba(220, 232, 70, 0.14);
+  --pink-xl: rgba(220, 232, 70, 0.07);
+  --accent-ink: #141416;
+  --pink-border: rgba(220, 232, 70, 0.38);
+  --pink-shadow: 0 2px 10px rgba(0, 0, 0, 0.32);
+
+  --signal: #DCE846;
+  --signal-ink: #141416;
+  --signal-tint: rgba(220, 232, 70, 0.12);
+  --signal-border: rgba(220, 232, 70, 0.38);
+
+  --line: #2B2C32;
+  --line-strong: #3A3B42;
+  --outline: #DCE846;
+  --shadow: 0 1px 3px rgba(0, 0, 0, 0.24);
+
+  --surface-2: #17171A;
+  --surface-muted: #202024;
+  --surface-soft: #151517;
+  --surface-tint: #17171A;
+  --surface-bar: rgba(17, 17, 19, 0.92);
+  --surface-bar-alpha: rgba(17, 17, 19, 0.96);
+  --surface-floating: rgba(26, 26, 30, 0.94);
+  --surface-hover: #24242A;
+
+  --ink-body: #DEDEE3;
+  --ink-explain: #D3D3D8;
+  --ink-warm: #A9A9B0;
+  --ink-note: #85858E;
+
+  --green: #86C9A0;
+  --green-bg: rgba(134, 201, 160, 0.12);
+  --green-border: rgba(134, 201, 160, 0.34);
+  --green-active: rgba(134, 201, 160, 0.20);
+  --red: #E79A9A;
+  --red-bg: rgba(231, 154, 154, 0.12);
+  --red-border: rgba(231, 154, 154, 0.34);
+  --red-active: rgba(231, 154, 154, 0.20);
+  --gold: #D6E35A;
+
+  --splash-top: #111113;
+  --splash-bottom: #151517;
+  --splash-track: #2B2C32;
+  --track: #2B2C32;
+  --track-accent: #DCE846;
+  --switch-track: #3A3B42;
+
+  --purple-bg: rgba(220, 232, 70, 0.13);
+  --purple-ink: #E6F06A;
+  --mint-bg: #202024;
+  --mint-ink: #DEDEE3;
+
+  --shade: rgba(0, 0, 0, 0.72);
+  --modal-shade: rgba(0, 0, 0, 0.80);
+  --toast-bg: #EAEAEE;
+  --toast-ink: #141416;
+
+  --result-start: #1A1A1E;
+  --result-end: #232328;
+  --result-outline: rgba(255, 255, 255, 0.14);
+  --result-ink: #EAEAEE;
+
+  --pad-grid-outer: #55555D;
+  --pad-grid-inner: #2B2C32;
+  --pad-ref: rgba(220, 232, 70, 0.38);
+  --pad-stroke: #EAEAEE;
+
+  --accent: #DCE846;
+  --volt-ink: #141416;
+  --volt-soft: rgba(220, 232, 70, 0.14);
+  --accent-2: #DCE846;
+  --accent-2-ink: #141416;
+  --accent-2-soft: rgba(220, 232, 70, 0.14);
+  --streak: #D6E35A;
+  --lip-drop: 3px;
+  --r-card: 0px;
+  --r-btn: 0px;
+  --r-pill: 0px;
+}
+
+/* -------------------------------------------------------------------------
+   8.7 Paper backgrounds per skin
+   washi: smooth calm warm oat canvas — NO dot grid, NO blueprint grid.
+   sakura: clean airy mist canvas — no grid of any kind.
+   tactical: keeps the original 48px blueprint grid untouched.
+   ------------------------------------------------------------------------- */
+html:not([data-skin="sakura"]):not([data-skin="tactical"]),
+html:not([data-skin="sakura"]):not([data-skin="tactical"]) body,
+html:not([data-skin="sakura"]):not([data-skin="tactical"]) #splash {
+  background-image: none !important;
+}
+html[data-skin="sakura"],
+html[data-skin="sakura"] body,
+html[data-skin="sakura"] #splash {
+  background-image: none !important;
+}
+
+/* -------------------------------------------------------------------------
+   8.8 Rounded friendly geometry for washi + sakura (token-driven).
+   tactical is excluded here AND forced to 0px by the universal rule in §0.
+   ------------------------------------------------------------------------- */
+html:not([data-skin="tactical"]) .card,
+html:not([data-skin="tactical"]) .cp-zen-card,
+html:not([data-skin="tactical"]) .cp-unit,
+html:not([data-skin="tactical"]) .qcard,
+html:not([data-skin="tactical"]) .lesson-micro-card,
+html:not([data-skin="tactical"]) .s0d-card,
+html:not([data-skin="tactical"]) .sb-home-strip,
+html:not([data-skin="tactical"]) .wd-play,
+html:not([data-skin="tactical"]) .kt-wrap,
+html:not([data-skin="tactical"]) .quick-card,
+html:not([data-skin="tactical"]) .quest-stage-bar,
+html:not([data-skin="tactical"]) .home-more-fold,
+html:not([data-skin="tactical"]) .fz-live-preview,
+html:not([data-skin="tactical"]) .flow-strip,
+html:not([data-skin="tactical"]) .voice-row,
+html:not([data-skin="tactical"]) .skin-card,
+html:not([data-skin="tactical"]) .st-hero,
+html:not([data-skin="tactical"]) .st-pillar,
+html:not([data-skin="tactical"]) .q-fb-block {
+  border-radius: var(--r-card, 12px);
+}
+
+html:not([data-skin="tactical"]) .btn,
+html:not([data-skin="tactical"]) .cp-zen-cta,
+html:not([data-skin="tactical"]) .cp-zen-roadmap,
+html:not([data-skin="tactical"]) .cp-cl-cta,
+html:not([data-skin="tactical"]) .htd-primary,
+html:not([data-skin="tactical"]) .htd-tool,
+html:not([data-skin="tactical"]) .opt,
+html:not([data-skin="tactical"]) .seg-btn,
+html:not([data-skin="tactical"]) .fz-vbtn,
+html:not([data-skin="tactical"]) .chip,
+html:not([data-skin="tactical"]) .input,
+html:not([data-skin="tactical"]) .seg,
+html:not([data-skin="tactical"]) .fz-visual-seg,
+html:not([data-skin="tactical"]) .set-rate-btn,
+html:not([data-skin="tactical"]) .cp-start,
+html:not([data-skin="tactical"]) .cp-start-btn,
+html:not([data-skin="tactical"]) .kt-tool-btn,
+html:not([data-skin="tactical"]) .yq-ab-play,
+html:not([data-skin="tactical"]) .yq-ab-rate,
+html:not([data-skin="tactical"]) .yq-ab-chunk,
+html:not([data-skin="tactical"]) .voice-try-btn,
+html:not([data-skin="tactical"]) .st-cta {
+  border-radius: var(--r-btn, 10px);
+}
+
+html:not([data-skin="tactical"]) .pill,
+html:not([data-skin="tactical"]) .badge,
+html:not([data-skin="tactical"]) .tn-badge,
+html:not([data-skin="tactical"]) .dr-stage-pill,
+html:not([data-skin="tactical"]) .dr-tag,
+html:not([data-skin="tactical"]) .voice-tag,
+html:not([data-skin="tactical"]) .st-milestone,
+html:not([data-skin="tactical"]) .opt-mark,
+html:not([data-skin="tactical"]) .q-icon,
+html:not([data-skin="tactical"]) .skin-dot,
+html:not([data-skin="tactical"]) .progress,
+html:not([data-skin="tactical"]) .st-pbar,
+html:not([data-skin="tactical"]) .st-pfill {
+  border-radius: var(--r-pill, 999px);
+}
+
+/* sakura: whisper-soft 1px card frames (airy mist panels, never heavy).
+   Accent-top cards keep their soft volt top edge; plain panels get the
+   feather-light frame only. */
+html[data-skin="sakura"] .card,
+html[data-skin="sakura"] .qcard,
+html[data-skin="sakura"] .quick-card,
+html[data-skin="sakura"] .flow-strip,
+html[data-skin="sakura"] .voice-row,
+html[data-skin="sakura"] .skin-card,
+html[data-skin="sakura"] .st-hero,
+html[data-skin="sakura"] .st-pillar {
+  border: 1px solid var(--line);
+}
+
+/* washi + sakura: the theme-picker card keeps a feather-light 1px frame
+   (tactical keeps its crisp 2px panel edge). */
+html:not([data-skin="tactical"]) .skin-card {
+  border-width: 1px;
+}
+
+/* -------------------------------------------------------------------------
+   8.9 Gentle press depth (token-driven --lip-drop / --hg-volt-d).
+   v4.1.1 refinement: the clunky thick arcade slab is replaced by a feather
+   soft ambient glow + a subtle 2px lip — elegant, light, inviting to tap.
+   Runtime CTAs hardcode olive lips (#8F9A00 / #9EA800); re-point them to the
+   skin's own press colour so washi settles sage and sakura drops periwinkle.
+   ------------------------------------------------------------------------- */
+html:not([data-skin="tactical"]) .btn.primary,
+html:not([data-skin="tactical"]) .cp-zen-cta,
+html:not([data-skin="tactical"]) .cp-cl-cta,
+html:not([data-skin="tactical"]) .cp-start,
+html:not([data-skin="tactical"]) body .cp-start-btn,
+html:not([data-skin="tactical"]) body .btn.hm-main-cta,
+html:not([data-skin="tactical"]) .st-cta {
+  box-shadow: 0 4px 12px var(--volt-soft, rgba(107, 142, 120, 0.11)), 0 var(--lip-drop, 2px) 0 var(--hg-volt-d, #567662);
+  transition: transform .08s ease, box-shadow .08s ease;
+}
+html:not([data-skin="tactical"]) .btn.primary:active,
+html:not([data-skin="tactical"]) .cp-zen-cta:active,
+html:not([data-skin="tactical"]) .cp-cl-cta:active,
+html:not([data-skin="tactical"]) .cp-start:active,
+html:not([data-skin="tactical"]) body .cp-start-btn:active,
+html:not([data-skin="tactical"]) body .btn.hm-main-cta:active,
+html:not([data-skin="tactical"]) .st-cta:active {
+  transform: translateY(1px);
+  box-shadow: 0 2px 8px var(--volt-soft, rgba(107, 142, 120, 0.11)), 0 1px 0 var(--hg-volt-d, #567662);
+}
+
+/* Dark mode: app.css hardcodes an olive lip (#7E8912). Restore each skin's
+   own deeper press edge so the gentle key reads correctly on slate. */
+html:not([data-skin="tactical"])[data-theme="dark"] .btn.primary,
+html:not([data-skin="tactical"])[data-theme="dark"] body .btn.hm-main-cta,
+html:not([data-skin="tactical"])[data-theme="dark"] body .btn.cp-start-btn,
+html:not([data-skin="tactical"])[data-theme="dark"] body .cp-start-btn,
+html:not([data-skin="tactical"])[data-theme="dark"] .cp-zen-cta,
+html:not([data-skin="tactical"])[data-theme="dark"] .cp-cl-cta,
+html:not([data-skin="tactical"])[data-theme="dark"] .st-cta {
+  box-shadow: 0 4px 12px var(--volt-soft, rgba(129, 168, 143, 0.15)), 0 var(--lip-drop, 2px) 0 var(--hg-volt-d, #567662);
+}
+html:not([data-skin="tactical"])[data-theme="dark"] .btn.primary:active,
+html:not([data-skin="tactical"])[data-theme="dark"] body .btn.hm-main-cta:active,
+html:not([data-skin="tactical"])[data-theme="dark"] body .btn.cp-start-btn:active,
+html:not([data-skin="tactical"])[data-theme="dark"] body .cp-start-btn:active,
+html:not([data-skin="tactical"])[data-theme="dark"] .cp-zen-cta:active,
+html:not([data-skin="tactical"])[data-theme="dark"] .cp-cl-cta:active,
+html:not([data-skin="tactical"])[data-theme="dark"] .st-cta:active {
+  box-shadow: 0 2px 8px var(--volt-soft, rgba(129, 168, 143, 0.15)), 0 1px 0 var(--hg-volt-d, #567662);
+}
+
+/* -------------------------------------------------------------------------
+   8.10 VOLT-INK CONTRAST SAFETY NET (washi + sakura only).
+   Primary accent fills become muted sage-tea / mist periwinkle in these
+   skins, so every hardcoded #141416-on-volt rule must flip to --volt-ink
+   (crisp WHITE in light, deep tinted ink in dark). tactical is excluded and
+   keeps its dark-on-yellow.
+   Scope `html:not([data-skin="tactical"]) body` outranks the runtime-injected
+   single/double-class selectors regardless of source order.
+   ------------------------------------------------------------------------- */
+html:not([data-skin="tactical"]) body .btn.primary,
+html:not([data-skin="tactical"]) body .btn.primary:active,
+html:not([data-skin="tactical"]) body .seg-btn.on,
+html:not([data-skin="tactical"]) body .cp-zen-cta,
+html:not([data-skin="tactical"]) body .cp-cl-cta,
+html:not([data-skin="tactical"]) body .cp-cl-primary,
+html:not([data-skin="tactical"]) body .sb-gal-close,
+html:not([data-skin="tactical"]) body .btn.hm-main-cta,
+html:not([data-skin="tactical"]) body .btn.hm-main-cta:active,
+html:not([data-skin="tactical"]) body .btn.hg-micro-cta,
+html:not([data-skin="tactical"]) body .btn.hg-micro-cta:active,
+html:not([data-skin="tactical"]) body .btn.s0d-next,
+html:not([data-skin="tactical"]) body .btn.s0d-next:active,
+html:not([data-skin="tactical"]) body .cp-start,
+html:not([data-skin="tactical"]) body .cp-start-btn,
+html:not([data-skin="tactical"]) body .ls-footer .btn.primary,
+html:not([data-skin="tactical"]) body .ls-footer .btn.primary:active,
+html:not([data-skin="tactical"]) body .set-rate-btn.on,
+html:not([data-skin="tactical"]) body .fz-vbtn.on,
+html:not([data-skin="tactical"]) body .fz-visual-seg .fz-vbtn.on,
+html:not([data-skin="tactical"]) body .hg-goal-pill.on,
+html:not([data-skin="tactical"]) body .hm-sheet-step.current .hm-sheet-no,
+html:not([data-skin="tactical"]) body .cp-cl-node.is-unlocked,
+html:not([data-skin="tactical"]) body .cp-cl-xp,
+html:not([data-skin="tactical"]) body .fk-cta,
+html:not([data-skin="tactical"]) body .fk-btn.volt,
+html:not([data-skin="tactical"]) body .fk-tool-submit,
+html:not([data-skin="tactical"]) body .fk-key.is-holding,
+html:not([data-skin="tactical"]) body .fk-petal.on,
+html:not([data-skin="tactical"]) body .fk-pill.on,
+html:not([data-skin="tactical"]) body .fk-cross-demo .center,
+html:not([data-skin="tactical"]) body .fk-hint::before,
+html:not([data-skin="tactical"]) body .fk-key.is-target::after,
+html:not([data-skin="tactical"]) body .fk-key.is-target-mod::after,
+html:not([data-skin="tactical"]) body .result-again5,
+html:not([data-skin="tactical"]) body .wd-flick-actions .wd-flick-check,
+html:not([data-skin="tactical"]) body .drill-mode-card.wd-mode-tiles .drill-mode-badge,
+html:not([data-skin="tactical"]) body .drill-mode-card.wd-mode-quick,
+html:not([data-skin="tactical"]) body .st-cta,
+html:not([data-skin="tactical"]) body .skin-card.on::after {
+  color: var(--volt-ink, #141416);
+}
+
+/* Child glyphs that hardcode #141416 inside a volt-filled parent. */
+html:not([data-skin="tactical"]) body .fz-vbtn.on b,
+html:not([data-skin="tactical"]) body .fz-visual-seg .fz-vbtn.on b,
+html:not([data-skin="tactical"]) body .fz-visual-seg .fz-vbtn.on span,
+html:not([data-skin="tactical"]) body .fk-key.is-holding .fk-key-sub,
+html:not([data-skin="tactical"]) body .fk-petal.on .fk-petal-dir,
+html:not([data-skin="tactical"]) body .fk-pill.on b,
+html:not([data-skin="tactical"]) body .fk-pill.on.is-done::after,
+html:not([data-skin="tactical"]) body .drill-mode-card.wd-mode-quick b,
+html:not([data-skin="tactical"]) body .drill-mode-card.wd-mode-quick em,
+html:not([data-skin="tactical"]) body .seg-btn.on small,
+html:not([data-skin="tactical"]) body .fz-visual-seg .seg-btn.on small,
+html:not([data-skin="tactical"]) body .yq-cb-l1,
+html:not([data-skin="tactical"]) body .yq-cb-l2 {
+  color: var(--volt-ink, #141416);
+}
+
+/* !important group: app.css / quiz.js assert #141416 with !important on volt. */
+html:not([data-skin="tactical"]) body .htd-primary.ready,
+html:not([data-skin="tactical"]) .kdr-teach-cta.ready,
+html:not([data-skin="tactical"]) .quest-launch-box .btn,
+html:not([data-skin="tactical"]) .quiz-foot.hg-quiz-foot .btn.primary.is-ready,
+html:not([data-skin="tactical"]) #spot-card .guide-step-pill,
+html:not([data-skin="tactical"]) #spot-card .guide-step-pill b,
+html:not([data-skin="tactical"]) #spot-card .guide-step-pill em,
+html:not([data-skin="tactical"]) #spot-card .guide-card-foot .btn.primary,
+html:not([data-skin="tactical"]) #spot-card .guide-card-foot .btn.primary.is-ready,
+html:not([data-skin="tactical"]) #spot-card .guide-card-foot .btn.primary b {
+  color: var(--volt-ink, #141416) !important;
+}
+
+/* Combo badge hardcodes a yellow slab; re-point it to the skin accent. */
+html:not([data-skin="tactical"]) body .yq-combo-badge {
+  background: var(--hg-volt);
+  border-color: var(--hg-volt-d, #9EA800);
+  color: var(--volt-ink, #141416);
+}
+
+/* -------------------------------------------------------------------------
+   8.10.1 REFINED BOTTOM TAB BAR — NO SOLID COLORED BRICKS.
+   The active tab is a soft tinted key with a gentle accent top edge, never
+   a heavy solid slab filling the corner. tactical keeps its volt key.
+   ------------------------------------------------------------------------- */
+html:not([data-skin="tactical"]) body #thumb-nav {
+  background: var(--card);
+  border-top: 1px solid var(--line);
+  box-shadow: 0 -2px 12px rgba(0, 0, 0, 0.03);
+}
+html:not([data-skin="tactical"])[data-theme="dark"] body #thumb-nav {
+  box-shadow: 0 -2px 12px rgba(0, 0, 0, 0.25);
+}
+html:not([data-skin="tactical"]) body #thumb-nav .tn-btn {
+  color: var(--ink3);
+  background: transparent !important;
+  border-top: 2px solid transparent !important;
+}
+html:not([data-skin="tactical"]) body #thumb-nav .tn-btn.on {
+  background: var(--volt-soft) !important;
+  color: var(--hg-volt) !important;
+  border-top: 2px solid var(--hg-volt) !important;
+  border-radius: 10px !important;
+  margin: 4px 6px;
+}
+html:not([data-skin="tactical"]) body #thumb-nav .tn-btn.on .tn-num,
+html:not([data-skin="tactical"]) body #thumb-nav .tn-btn.on .tn-lbl,
+html:not([data-skin="tactical"]) body #thumb-nav .tn-btn.on .tn-code,
+html:not([data-skin="tactical"]) body #thumb-nav .tn-btn.on .tn-label {
+  color: var(--hg-volt) !important;
+}
+
+/* Corner badge: small token-driven accent chip with legible ink. */
+html:not([data-skin="tactical"]) .tn-badge,
+html:not([data-skin="tactical"]) .tn-badge.on {
+  background: var(--hg-volt);
+  border-color: var(--hg-volt-d, #9EA800);
+  color: var(--volt-ink, #141416);
+}
+html:not([data-skin="tactical"])[data-theme="dark"] .tn-badge,
+html:not([data-skin="tactical"])[data-theme="dark"] .tn-badge.on {
+  background: var(--hg-volt);
+  border-color: var(--hg-volt);
+  color: var(--volt-ink, #141416);
+}
+
+/* -------------------------------------------------------------------------
+   8.10.2 SOFT FOCAL CARD & SOFT ACTIVE NODES (washi + sakura).
+   Airy Apple-Books calm: whisper borders, pastel badges, tinted pills —
+   never harsh solid blocks. tactical is fully excluded.
+   ------------------------------------------------------------------------- */
+/* Home focal card: replace the loud thick top bar with a subtle 2px accent
+   edge over a whisper-soft frame and feather shadow. */
+html:not([data-skin="tactical"]) body .cp-zen-card {
+  border: 1px solid var(--line);
+  border-top: 2px solid var(--volt-border, rgba(107, 142, 120, 0.30));
+  box-shadow: var(--shadow);
+}
+html:not([data-skin="tactical"]) body .cp-cl-card {
+  border-top: 2px solid var(--volt-border, rgba(107, 142, 120, 0.30));
+}
+
+/* Current star step: soft pastel badge instead of a heavy solid block. */
+html:not([data-skin="tactical"]) body .cp-zen-node.current,
+html:not([data-skin="tactical"]) body .hm-path-node.current,
+html:not([data-skin="tactical"]) body .cp-node-row.active .cp-node-emblem,
+html:not([data-skin="tactical"]) body .cp-cl-node.is-current,
+html:not([data-skin="tactical"]) body .cp-zen-dot.is-cur,
+html:not([data-skin="tactical"]) body .cp-rail-node.is-cur,
+html:not([data-skin="tactical"]) body .cp-node-icon.is-cur {
+  background: var(--volt-soft) !important;
+  color: var(--hg-volt) !important;
+  border: 1.5px solid var(--hg-volt) !important;
+  border-radius: 10px !important;
+}
+
+/* Top 5-stage pill: soft tinted pill instead of a harsh solid dark bar. */
+html:not([data-skin="tactical"]) body .cp-stagebar-item.on,
+html:not([data-skin="tactical"]) body .cp-stagebar-item.is-cur,
+html:not([data-skin="tactical"]) .flow-step.is-cur {
+  background: var(--volt-soft) !important;
+  color: var(--hg-volt) !important;
+  font-weight: 700;
+}
+
+/* Primary CTA: gentle soft glow + subtle lip (see §8.9); soften the runtime
+   black-ish CTA border and the olive drill glow to the skin's own accent. */
+html:not([data-skin="tactical"]) body .cp-zen-cta,
+html:not([data-skin="tactical"]) body .cp-cl-cta {
+  border-color: var(--hg-volt-d);
+}
+html:not([data-skin="tactical"]) body .htd-primary.ready {
+  box-shadow: 0 4px 12px var(--volt-soft, rgba(107, 142, 120, 0.11)), 0 2px 0 var(--hg-volt-d, #567662);
+}
+
+/* =========================================================================
+   8.11 NEW v4.1.0 UI COMPONENTS
+   All token-driven (readable in Light & Dark across washi/sakura/tactical).
+   Every font-size uses calc(Npx * var(--fz, 1)).
+   ========================================================================= */
+
+/* ---- 8.11.1 Theme Picker Grid ---------------------------------------- */
+.skin-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 10px 0 4px;
+}
+.skin-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-height: 82px;
+  padding: 10px 10px 9px;
+  background: var(--card);
+  border: 2px solid var(--line);
+  border-radius: var(--r-card, 12px);
+  box-shadow: var(--shadow);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+  transition: border-color .18s ease, box-shadow .18s ease, transform .08s ease;
+}
+.skin-card:active { transform: translateY(1px); }
+.skin-card.on {
+  border-color: var(--hg-volt);
+  box-shadow: 0 0 0 3px var(--volt-soft, rgba(212, 225, 0, 0.14));
+}
+.skin-card.on::after {
+  content: "✓";
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  background: var(--hg-volt);
+  color: var(--volt-ink, #141416);
+  border-radius: var(--r-pill, 999px);
+  font-size: calc(11px * var(--fz, 1));
+  font-weight: 800;
+  line-height: 1;
+}
+.skin-swatches { display: flex; gap: 4px; }
+.skin-dot {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border-radius: var(--r-pill, 999px);
+  border: 1px solid rgba(0, 0, 0, 0.12);
+}
+.skin-name {
+  font-size: calc(13px * var(--fz, 1));
+  font-weight: 800;
+  line-height: 1.25;
+  letter-spacing: .02em;
+  color: var(--ink);
+}
+.skin-desc {
+  font-size: calc(10.5px * var(--fz, 1));
+  line-height: 1.4;
+  color: var(--ink3);
+}
+@media (max-width: 360px) {
+  .skin-grid { gap: 8px; }
+  .skin-card { padding: 9px 8px 8px; }
+}
+
+/* ---- 8.11.2 Voice Selector List (5 offline VOICEVOX voices) ------------ */
+.voice-list { display: flex; flex-direction: column; gap: 8px; margin: 10px 0; }
+.voice-row {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 11px 12px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--r-card, 12px);
+  box-shadow: var(--shadow);
+  transition: border-color .18s ease, background-color .18s ease;
+}
+.voice-row::before {
+  content: "";
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--r-pill, 999px);
+  border: 2px solid var(--line-strong);
+  background: var(--card);
+  transition: border-color .15s ease, background-color .15s ease, box-shadow .15s ease;
+}
+.voice-row.on {
+  border-color: var(--hg-volt);
+  background: var(--volt-soft, rgba(212, 225, 0, 0.10));
+}
+.voice-row.on::before {
+  border-color: var(--hg-volt);
+  background: var(--hg-volt);
+  box-shadow: inset 0 0 0 3px var(--card);
+}
+.voice-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.voice-name {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: calc(14px * var(--fz, 1));
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--ink);
+}
+.voice-tag {
+  flex: none;
+  padding: 1px 6px;
+  background: var(--surface-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-pill, 999px);
+  color: var(--ink2);
+  font-family: var(--font-display);
+  font-size: calc(9.5px * var(--fz, 1));
+  font-weight: 700;
+  letter-spacing: .06em;
+}
+.voice-desc {
+  font-size: calc(11.5px * var(--fz, 1));
+  line-height: 1.45;
+  color: var(--ink3);
+}
+.voice-try-btn,
+.voice-preview {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 38px;
+  min-width: 64px;
+  padding: 0 11px;
+  background: var(--surface-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-btn, 10px);
+  color: var(--ink);
+  font-size: calc(12.5px * var(--fz, 1));
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color .15s ease, border-color .15s ease, transform .08s ease;
+}
+.voice-try-btn:active,
+.voice-preview:active {
+  transform: translateY(1px);
+  border-color: var(--hg-volt);
+  background: var(--volt-soft, rgba(212, 225, 0, 0.12));
+}
+.voice-try-btn svg,
+.voice-preview svg { width: 15px; height: 15px; flex: none; color: inherit; }
+
+/* ---- 8.11.3 5-Stage Learning Flow Bar (五十音→单词→语法→练习→巩固) ------
+   Ultra-compact single lane; flex + ellipsis keeps it on one line so /home
+   never gains vertical scroll. */
+.flow-strip {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  width: 100%;
+  padding: 6px 8px;
+  margin: 0 0 10px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--r-card, 12px);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+.flow-step {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 4px 2px;
+  border-radius: var(--r-btn, 10px);
+  font-size: calc(10.5px * var(--fz, 1));
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: 0;
+  color: var(--ink3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.flow-step.is-done { color: var(--green); }
+.flow-step.is-cur {
+  background: var(--hg-volt);
+  color: var(--volt-ink, #141416);
+  font-weight: 800;
+}
+.flow-arrow {
+  flex: none;
+  color: var(--ink3);
+  font-size: calc(9px * var(--fz, 1));
+  line-height: 1;
+  opacity: .7;
+}
+
+/* ---- 8.11.4 Mastery Progress Dashboard (#/stats) ----------------------- */
+.st-hero {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px;
+  margin-bottom: 12px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--r-card, 12px);
+  box-shadow: var(--shadow);
+}
+.st-ring-row { display: flex; align-items: center; gap: 14px; width: 100%; }
+.st-ring { width: 74px; height: 74px; flex: none; }
+.st-ring svg { width: 100%; height: 100%; display: block; }
+.st-hero-main { flex: 1; min-width: 0; }
+.st-hero-title {
+  font-size: calc(16px * var(--fz, 1));
+  font-weight: 800;
+  line-height: 1.3;
+  color: var(--ink);
+}
+.st-hero-sub {
+  margin-top: 3px;
+  font-size: calc(12px * var(--fz, 1));
+  line-height: 1.5;
+  color: var(--ink2);
+}
+.st-pillar-list { display: flex; flex-direction: column; gap: 10px; margin: 0 0 12px; }
+.st-pillar {
+  padding: 12px 13px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--r-card, 12px);
+  box-shadow: var(--shadow);
+}
+.st-pillar-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.st-pillar-name {
+  font-size: calc(13.5px * var(--fz, 1));
+  font-weight: 700;
+  color: var(--ink);
+}
+.st-pillar-val {
+  font-family: var(--font-display);
+  font-size: calc(13px * var(--fz, 1));
+  font-weight: 800;
+  letter-spacing: .03em;
+  color: var(--pink-d);
+}
+.st-pbar {
+  height: 8px;
+  margin-top: 8px;
+  background: var(--track);
+  border-radius: var(--r-pill, 999px);
+  overflow: hidden;
+}
+.st-pfill {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: var(--hg-volt);
+  border-radius: var(--r-pill, 999px);
+  transition: width .6s cubic-bezier(.22, .61, .36, 1);
+}
+.st-milestone {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 9px;
+  padding: 3px 9px;
+  background: var(--accent-2-soft, rgba(212, 130, 74, 0.12));
+  border: 1px solid var(--accent-2, #D4824A);
+  border-radius: var(--r-pill, 999px);
+  color: var(--accent-2, #D4824A);
+  font-size: calc(11px * var(--fz, 1));
+  font-weight: 700;
+}
+.st-cta {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 50px;
+  padding: 0 16px;
+  background: var(--hg-volt);
+  border: 1px solid var(--hg-volt);
+  border-radius: var(--r-btn, 10px);
+  color: var(--volt-ink, #141416);
+  font-size: calc(15px * var(--fz, 1));
+  font-weight: 800;
+  letter-spacing: .02em;
+  cursor: pointer;
+  box-shadow: 0 var(--lip-drop, 3px) 0 var(--hg-volt-d, #9EA800);
+  transition: transform .08s ease, box-shadow .08s ease;
+}
+.st-cta:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 var(--hg-volt-d, #9EA800);
+}
+
+/* ---- 8.11.5 Rich 3-Part Quiz Feedback Panel ----------------------------
+   题目译文 / 答案与错项对比 / 考点解析 — crisp hierarchy, legible in every
+   skin & mode via --ink / --green / --red tokens. */
+.q-fb-block {
+  margin-top: 12px;
+  padding: 13px 14px;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--hg-volt);
+  border-radius: var(--r-card, 12px);
+}
+.q-fb-h {
+  display: block;
+  margin-bottom: 5px;
+  font-family: var(--font-display);
+  font-size: calc(10.5px * var(--fz, 1));
+  font-weight: 800;
+  letter-spacing: .1em;
+  color: var(--ink3);
+}
+.q-fb-zh {
+  font-size: calc(14px * var(--fz, 1));
+  line-height: 1.7;
+  color: var(--ink-body);
+}
+.q-fb-diff { display: flex; flex-direction: column; gap: 7px; margin-top: 10px; }
+.q-fb-wrong-pick,
+.q-fb-right-pick {
+  display: block;
+  padding: 9px 11px;
+  border-radius: var(--r-btn, 10px);
+  font-size: calc(13px * var(--fz, 1));
+  line-height: 1.7;
+  word-break: break-word;
+}
+.q-fb-wrong-pick {
+  background: var(--red-bg);
+  border: 1px solid var(--red-border);
+  color: var(--ink-body);
+}
+.q-fb-right-pick {
+  background: var(--green-bg);
+  border: 1px solid var(--green-border);
+  color: var(--ink);
+}
+.q-fb-wrong-pick::before { content: "✕ "; color: var(--red); font-weight: 800; }
+.q-fb-right-pick::before { content: "✓ "; color: var(--green); font-weight: 800; }
+.q-fb-rule {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line-strong);
+  font-size: calc(13px * var(--fz, 1));
+  line-height: 1.7;
+  color: var(--ink-explain);
+}
+
+/* Motion-sensitive users keep the lip collapse but drop the travel. */
+@media (prefers-reduced-motion: reduce) {
+  .skin-card,
+  .voice-try-btn,
+  .st-cta,
+  .st-pfill { transition: none; }
+  .skin-card:active,
+  .voice-try-btn:active,
+  .st-cta:active { transform: none; }
+}
+
+/* =========================================================================
+   End of section 8 — v4.1.0 skins + components.
    ========================================================================= */

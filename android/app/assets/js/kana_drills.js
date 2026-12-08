@@ -1299,6 +1299,11 @@
     '.kdr-speak-inline .px-spk{width:17px;height:15px;}',
     '.kdr-script-mini{margin-left:3px;font-size:calc(8px * var(--fz, 1));font-weight:400;color:var(--ink3);}',
 
+    '.kdr-retry-pill{display:flex;align-items:center;justify-content:space-between;gap:8px;height:24px;line-height:22px;margin:2px 0 7px;padding:0 9px;border:1px solid var(--line-strong);border-left:3px solid var(--signal);background:var(--signal-tint);color:var(--ink);font-size:calc(11.5px * var(--fz, 1));font-weight:700;letter-spacing:.02em;white-space:nowrap;overflow:hidden;}',
+    '.kdr-retry-pill span{font-family:var(--font-display);font-size:calc(10px * var(--fz, 1));letter-spacing:.14em;color:var(--ink2);}',
+    '.kdr-retry-pill b{font-weight:700;color:var(--ink);}',
+    '.kdr-result-gate{margin-top:12px;padding:10px 11px;border:1px solid var(--signal-border);border-left:3px solid var(--signal);background:var(--signal-tint);color:var(--ink);font-size:calc(13.5px * var(--fz, 1));font-weight:700;line-height:1.45;}',
+    '.kdr-result-gate small{display:block;margin-top:2px;font-size:calc(12px * var(--fz, 1));font-weight:500;color:var(--ink2);}',
     '.kdr-qmeta{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin:1px 0 9px;}',
     '.kdr-qcount{flex:none;font-family:var(--font-display);font-size:calc(10px * var(--fz, 1));font-weight:700;letter-spacing:.1em;color:var(--ink3);}',
     '.kdr-play{display:flex;flex-direction:column;padding-top:2px;}',
@@ -1800,6 +1805,82 @@
     return root;
   }
 
+  // -------------------------------------------------------------------------
+  // 错音回炉 (wrong-kana re-drill) helpers
+  // -------------------------------------------------------------------------
+  /** Fresh copy of a quiz question with an untouched answered/teach state. */
+  function freshQuizQuestion(q) {
+    return {
+      pair: q.pair,
+      type: q.type,
+      focus: q.focus,
+      answerChar: q.answerChar,
+      answerScript: q.answerScript,
+      autoChar: q.autoChar,
+      promptChar: q.promptChar,
+      choices: (q.choices || []).slice(),
+      answerIndex: q.answerIndex,
+      teach: false,
+      taught: true
+    };
+  }
+
+  /** Deduplicated by target kana; main pass -> missedQs, retry -> stillMissedQs. */
+  function addMissedQ(q) {
+    if (!S || !q) return;
+    var char = q.answerChar || q.char || '';
+    if (!char) return;
+    var target = S.inRetry ? S.stillMissedQs : S.missedQs;
+    if (!target) return;
+    var base = S.inRetry ? S.retrySource : S.missedQs;
+    var existing = null;
+    for (var i = 0; i < base.length; i++) {
+      if (base[i].answerChar === char) { existing = base[i]; break; }
+    }
+    if (!existing) existing = q;
+    for (var j = 0; j < target.length; j++) {
+      if (target[j].answerChar === char) return;
+    }
+    target.push(freshQuizQuestion(existing));
+  }
+
+  function retryRemainingQs() {
+    if (!S) return [];
+    if (S.inRetry) return S.stillMissedQs || [];
+    return (S.missedQs || []).length ? S.missedQs : (S.retrySource || []);
+  }
+
+  function quizPassed() {
+    if (!S) return false;
+    return (S.stillMissedQs || []).length === 0 &&
+      (!S.inRetry ? (S.missedQs || []).length === 0 : true);
+  }
+
+  function sprintPassed() {
+    if (!S) return false;
+    return S.score >= Math.max(3, Math.ceil((S.total || 5) * 0.6));
+  }
+
+  /** Compact one-line badge shown while the 错音回炉 pass is active. */
+  function retryPillHtml() {
+    var list = retryRemainingQs();
+    var left = list.length || (S && S.queue ? S.queue.length : 0);
+    return '<div class="kdr-retry-pill" role="status"><span>错音回炉</span><b>剩余 ' + left + ' 题</b></div>';
+  }
+
+  /** Result-screen gate: no unlock, one-click re-drill of the stragglers. */
+  function retryGateHtml() {
+    var n = retryRemainingQs().length;
+    return '<div class="kdr-result-gate">还差一点就通关！' +
+        (n ? '<small>还有 ' + n + ' 个易混假名没攻克</small>' : '') +
+      '</div>' +
+      '<div class="kdr-result-actions">' +
+        '<button type="button" class="btn primary" data-act="kdRetryMissed"' +
+          (n ? '' : ' disabled') + '>↻ 重练错音</button>' +
+        '<button type="button" class="btn ghost" data-act="kdLeaveNode">先回主页</button>' +
+      '</div>';
+  }
+
   function hudTop(kicker, title, right) {
     return '<header class="sprint-hud kdr-top">' +
       '<button type="button" class="kdr-back" data-act="kdExit" aria-label="返回五十音">←</button>' +
@@ -2173,6 +2254,12 @@
       combo: 0,
       bestCombo: 0,
       missed: [],
+      total: 5,
+      missedQs: [],
+      inRetry: false,
+      retryPass: 0,
+      stillMissedQs: [],
+      retrySource: [],
       scriptMode: sprintPreference(),
       qIndex: 0,
       current: null,
@@ -2251,6 +2338,7 @@
     }
 
     setHtml('kdr-stage',
+      (S.inRetry ? retryPillHtml() : '') +
       '<div class="kdr-play' + (flash ? ' is-answered' : '') + '">' +
         '<div class="kdr-prompt-zone">' +
           '<div class="kdr-qmeta"><span class="kh-kicker">听音 · 极速选字</span>' +
@@ -2329,7 +2417,8 @@
     }
     setRoot(sprintResultHtml(pb, oldBest), 'kdr-result-mode');
     sfxVictory();
-    if (!S._cpCompleted) {
+    // Unlock the next stage ONLY on a passing sprint (>= 60%, at least 3).
+    if (!S._cpCompleted && sprintPassed()) {
       S._cpCompleted = true;
       if (global.YQ && typeof global.YQ.completeCampaignNode === 'function') {
         global.YQ.completeCampaignNode('kana');
@@ -2376,12 +2465,14 @@
             '<div class="kdr-conf-title"><span>错过的假名</span><small>点 ' + speakerIcon() + ' 再听一遍</small></div>' +
             (missed || '<div class="kdr-empty">零失误，全部答对！</div>') +
           '</div>' +
-          '<div class="kdr-result-actions">' +
-            '<button type="button" class="btn primary" data-act="kdSprintAgain">再来一局</button>' +
-            '<button type="button" class="btn ghost" data-act="kdMissedDrill"' +
-              (S.missed.length ? '' : ' disabled') + '>专练错字</button>' +
-            '<button type="button" class="btn ghost" data-act="kdHome">返回首页</button>' +
-          '</div>' +
+          (sprintPassed()
+            ? '<div class="kdr-result-actions">' +
+                '<button type="button" class="btn primary" data-act="kdSprintAgain">再来一局</button>' +
+                '<button type="button" class="btn ghost" data-act="kdMissedDrill"' +
+                  (S.missed.length ? '' : ' disabled') + '>专练错字</button>' +
+                '<button type="button" class="btn ghost" data-act="kdHome">返回首页</button>' +
+              '</div>'
+            : retryGateHtml()) +
           handoffCard('sprint') +
         '</div>' +
       '</div>';
@@ -3068,6 +3159,12 @@
       combo: 0,
       bestCombo: 0,
       missed: [],
+      // 错音回炉: wrong answers re-queue (max 2 passes) before the stage clears.
+      missedQs: [],
+      inRetry: false,
+      retryPass: 0,
+      stillMissedQs: [],
+      retrySource: [],
       autoTimer: null,
       nextTimer: null,
       timer: null
@@ -3097,6 +3194,12 @@
       combo: 0,
       bestCombo: 0,
       missed: [],
+      // 错音回炉: wrong answers re-queue (max 2 passes) before the stage clears.
+      missedQs: [],
+      inRetry: false,
+      retryPass: 0,
+      stillMissedQs: [],
+      retrySource: [],
       autoTimer: null,
       nextTimer: null,
       timer: null
@@ -3285,7 +3388,8 @@
       '</div>';
     }
 
-    return '<div class="kdr-play' + (S.answered ? ' is-answered' : '') + '">' +
+    return (S.inRetry ? retryPillHtml() : '') +
+    '<div class="kdr-play' + (S.answered ? ' is-answered' : '') + '">' +
       '<div class="kdr-prompt-zone">' +
         '<div class="kdr-qmeta"><span class="kh-kicker">' + esc(kind) + '</span>' +
           '<span class="kdr-qcount">' + (S.idx + 1) + ' / ' + S.queue.length + '</span></div>' +
@@ -3353,6 +3457,7 @@
       S.combo = 0;
       sfxWrong();
       addMissed(q);
+      addMissedQ(q);
     }
     recordResult(q.answerChar, ok);
     recordStudy(ok);
@@ -3386,8 +3491,35 @@
     else loadQuizQuestion(S.idx);
   }
 
+  /** Swap the active queue for a 错音回炉 pass and restart from question 0. */
+  function enterRetryQuiz(questions, pass) {
+    S.inRetry = true;
+    S.retryPass = pass;
+    S.queue = questions;
+    S.idx = 0;
+    S.phase = 'quiz';
+    S.current = null;
+    S.answered = false;
+    S.pickedIndex = -1;
+    S.stillMissedQs = [];
+    S.retrySource = questions;
+    loadQuizQuestion(0);
+  }
+
   function finishQuiz() {
     if (!S || S.dead || S.phase === 'result') return;
+    // 错音回炉: never end while missed kana remain unmastered (max 2 passes).
+    if (!S.inRetry && S.missedQs.length > 0) {
+      toast('还有 ' + S.missedQs.length + ' 个易混假名，做对就通关！');
+      enterRetryQuiz(S.missedQs.slice(), 1);
+      return;
+    }
+    if (S.inRetry && S.stillMissedQs.length > 0 && S.retryPass < 2) {
+      var again = S.stillMissedQs.slice();
+      toast('再巩固最后 ' + again.length + ' 个易混假名！');
+      enterRetryQuiz(again, S.retryPass + 1);
+      return;
+    }
     S.phase = 'result';
     clearSessionTimers();
     if (YQ && typeof YQ.stopSpeak === 'function') {
@@ -3395,12 +3527,43 @@
     }
     setRoot(quizResultHtml(S.mode), 'kdr-result-mode');
     sfxVictory();
-    if (!S._cpCompleted) {
+    // Unlock the next stage ONLY when the re-drill loop is fully conquered.
+    if (!S._cpCompleted && quizPassed()) {
       S._cpCompleted = true;
       if (global.YQ && typeof global.YQ.completeCampaignNode === 'function') {
         global.YQ.completeCampaignNode('kana');
       }
     }
+  }
+
+  /** Result CTA: fresh drill of only the kana still unmastered. */
+  function retryMissedKana() {
+    if (!S || S.dead) return;
+    var list = retryRemainingQs().slice();
+    if (!list.length) {
+      toast('没有需要重练的假名');
+      return;
+    }
+    var mode = S.mode;
+    if (YQ.KanaTrace && YQ.KanaTrace.unmount) YQ.KanaTrace.unmount();
+    startMode(mode);
+    if (!S || S.dead || S.phase !== 'quiz') return;
+    setRoot(quizShell(mode), 'kdr-mode-' + mode);
+    enterRetryQuiz(list, 1);
+    toast('重练 ' + list.length + ' 个易混假名，做对就通关！');
+  }
+
+  /** Leave the unfinished node (no unlock) and head home. */
+  function leaveKanaNode() {
+    if (YQ && typeof YQ.stopSpeak === 'function') {
+      try { YQ.stopSpeak(); } catch (e) {}
+    }
+    if (global.YQ && typeof global.YQ.cancelCampaignNode === 'function') {
+      try { global.YQ.cancelCampaignNode(); } catch (e2) {}
+    }
+    teardown();
+    if (YQ && typeof YQ.go === 'function') YQ.go('/home', true);
+    else if (global.location) global.location.hash = '#/home';
   }
 
   function quizResultHtml(mode) {
@@ -3418,7 +3581,8 @@
         '<div class="kdr-hud-stat"><b>' + S.correct + '</b><span>答对</span></div>') +
       '<div class="kdr-wrap">' +
         '<div class="kdr-result">' +
-          '<div class="kdr-result-kicker">' + (mode === 'sync' ? 'DUAL-SCRIPT SYNC' : 'WEAK FOCUS') + ' // 12 Q</div>' +
+          '<div class="kdr-result-kicker">' + (mode === 'sync' ? 'DUAL-SCRIPT SYNC' : 'WEAK FOCUS') + ' // 12 Q' +
+            (S.inRetry ? ' · 错音回炉' : '') + '</div>' +
           '<div class="kdr-result-title">' + (mode === 'sync' ? '平片双线推进' : '薄弱点攻坚完成') + '</div>' +
           '<div class="kdr-result-score">' + S.correct + '<small> / ' + total + '</small></div>' +
           '<div class="kdr-result-sub">正确率 ' + accuracy + '% · 最佳连击 ' + S.bestCombo +
@@ -3432,12 +3596,14 @@
             '<div class="kdr-conf-title"><span>需要再听一遍</span><small>配对记忆会自动进入薄弱池</small></div>' +
             (missed || '<div class="kdr-empty">本轮没有错字，保持这个节奏！</div>') +
           '</div>' +
-          '<div class="kdr-result-actions">' +
-            '<button type="button" class="btn primary" data-act="kdRestartMode" data-mode="' + mode + '">再来一局</button>' +
-            '<button type="button" class="btn ghost" data-act="kdMissedDrill"' +
-              (S.missed.length ? '' : ' disabled') + '>专练错字</button>' +
-            '<button type="button" class="btn ghost" data-act="kdHome">返回首页</button>' +
-          '</div>' +
+          (quizPassed()
+            ? '<div class="kdr-result-actions">' +
+                '<button type="button" class="btn primary" data-act="kdRestartMode" data-mode="' + mode + '">再来一局</button>' +
+                '<button type="button" class="btn ghost" data-act="kdMissedDrill"' +
+                  (S.missed.length ? '' : ' disabled') + '>专练错字</button>' +
+                '<button type="button" class="btn ghost" data-act="kdHome">返回首页</button>' +
+              '</div>'
+            : retryGateHtml()) +
           handoffCard(mode) +
         '</div>' +
       '</div>';
@@ -3664,6 +3830,9 @@
     YQ.action('kdMissedDrill', function () {
       openWeakDrill();
     });
+
+    YQ.action('kdRetryMissed', function () { retryMissedKana(); });
+    YQ.action('kdLeaveNode', function () { leaveKanaNode(); });
   }
 
   // -------------------------------------------------------------------------

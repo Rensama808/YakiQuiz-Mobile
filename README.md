@@ -3,8 +3,8 @@
 ## 鐩存帴涓嬭浇瀹夎
 
 鍓嶅線鏈粨搴撶殑 **[Releases 椤甸潰](https://github.com/Rensama808/YakiQuiz-Mobile/releases)** 鐩存帴涓嬭浇鎴愬搧瀹夎鍖咃細
-- **Android**锛歚YakiQuiz-Android-4.0.3.apk`锛堝凡绛惧悕锛孉ndroid 8.0鈥?7 / `arm64-v8a`锛岄噰鐢ㄥ畼鏂?`voicevox_onnxruntime 1.17.3`锛氭棦鏀寔 VOICEVOX `vv-bin` 鐨?`.vvm` 澹板簱鏍煎紡锛屽張瀹屽叏涓嶅惈 KleidiAI/SME2 鎸囦护锛岄伩鍏?Android 17 / 楠侀緳 8 Elite Gen 2锛圫napdragon 8 Elite Gen 2锛変笂鐨?`SIGILL` 宕╂簝锛屼笅杞藉嵆鍙畨瑁咃級
-- **iOS**锛歚YakiQuiz-iOS-4.0.3.ipa`锛堟湭绛惧悕鍖咃紝Xcode 26 + iOS 26 SDK 缂栬瘧锛屽師鐢熸弧灞忛€傞厤鍚?iPhone Air 鍦ㄥ唴鐨勬墍鏈夋満鍨嬶紱鍙敤 AltStore / SideStore / Sideloadly / 宸ㄩ瓟鑷瀹夎锛?
+- **Android**锛歚YakiQuiz-Android-4.2.0.apk`锛堝凡绛惧悕锛孉ndroid 8.0鈥?7 / `arm64-v8a`锛岄噰鐢ㄥ畼鏂?`voicevox_onnxruntime 1.17.3`锛氭棦鏀寔 VOICEVOX `vv-bin` 鐨?`.vvm` 澹板簱鏍煎紡锛屽張瀹屽叏涓嶅惈 KleidiAI/SME2 鎸囦护锛岄伩鍏?Android 17 / 楠侀緳 8 Elite Gen 2锛圫napdragon 8 Elite Gen 2锛変笂鐨?`SIGILL` 宕╂簝锛屼笅杞藉嵆鍙畨瑁咃級
+- **iOS**锛歚YakiQuiz-iOS-4.2.0.ipa`锛堟湭绛惧悕鍖咃紝Xcode 26 + iOS 26 SDK 缂栬瘧锛屽師鐢熸弧灞忛€傞厤鍚?iPhone Air 鍦ㄥ唴鐨勬墍鏈夋満鍨嬶紱鍙敤 AltStore / SideStore / Sideloadly / 宸ㄩ瓟鑷瀹夎锛?
 ---
 
 ## 鏍稿績鍔熻兘浜偣
@@ -31,7 +31,7 @@ YakiQuiz-Mobile/
 > 涓轰繚鎸佷粨搴撹交閲忥紝浣撶Н杈冨ぇ鐨勭涓夋柟 VOICEVOX 妯″瀷锛坄0.vvm`锛夈€丱penJTalk 璇嶅吀涓庡師鐢熷姩鎬佸簱鏈洿鎺ユ彁浜よ繘 Git銆?
 ### 1. 缂栬瘧 iOS 鏈鍚?`.ipa`锛堟帹鑽愶細Fork 鍚庝竴閿簯绔紪璇戯級
 1. Fork 鏈粨搴擄紝杩涘叆 GitHub 浠撳簱鐨?**Actions** 鏍囩椤碉紱
-2. 閫夋嫨 **Build Unsigned iOS IPA (VOICEVOX 0.vvm)** 鈫?鐐瑰嚮 **Run workflow**锛?3. 浜戠 `macos-26`锛圶code 26锛変細鑷姩鎷夊彇 VOICEVOX Core 0.17.1銆丱NNX Runtime 1.17.3銆乂OICEVOX 鍥涘浗銈併仧銈?`0.vvm` 涓?OpenJTalk 璇嶅吀锛岀害 2 鍒嗛挓浜у嚭 `YakiQuiz-iOS-4.0.3-unsigned-ipa` 涓嬭浇鍖呫€?
+2. 閫夋嫨 **Build Unsigned iOS IPA (VOICEVOX 0.vvm)** 鈫?鐐瑰嚮 **Run workflow**锛?3. 浜戠 `macos-26`锛圶code 26锛変細鑷姩鎷夊彇 VOICEVOX Core 0.17.1銆丱NNX Runtime 1.17.3銆乂OICEVOX 鍥涘浗銈併仧銈?`0.vvm` 涓?OpenJTalk 璇嶅吀锛岀害 2 鍒嗛挓浜у嚭 `YakiQuiz-iOS-4.2.0-unsigned-ipa` 涓嬭浇鍖呫€?
 ### 2. 缂栬瘧 Android `.apk`锛圵indows PowerShell锛岄浂 Gradle锛?1. 鍑嗗 JDK 17 涓?Android SDK Build-Tools 34 / Platform 34锛?2. 涓嬭浇 [VOICEVOX Core 0.17.1 Android (`arm64-v8a`)](https://github.com/VOICEVOX/voicevox_core/releases/tag/0.17.1)锛屽苟鐢?[VOICEVOX/onnxruntime-builder](https://github.com/VOICEVOX/onnxruntime-builder) 鍑哄搧鐨勫畼鏂?`voicevox_onnxruntime-android-arm64-1.17.3` 鏇挎崲鍏朵腑鐨?`libvoicevox_onnxruntime.so`锛堝師鍥狅細璇ュ畼鏂规瀯寤哄師鐢熸敮鎸?VOICEVOX `vv-bin` 鐨?`.vvm` 澹板簱鏍煎紡锛屼笖缂栬瘧鏃朵笉鍚换浣?KleidiAI/SME2 鎸囦护锛屽彲閬垮厤 Android 17 / 楠侀緳 8 Elite Gen 2 涓婄殑 `SIGILL` 宕╂簝锛夛紱鍐嶅皢 `0.vvm` 涓?`open_jtalk_dic_utf_8-1.11` 鏀惧叆 `android/app/jniLibs/arm64-v8a/`銆乣android/app/libs/` 涓?`android/app/assets/tts/`锛?3. 杩愯 `powershell -ExecutionPolicy Bypass -File android/build.ps1` 鍗冲彲鏋勫缓骞剁鍚嶃€?
 ---
 

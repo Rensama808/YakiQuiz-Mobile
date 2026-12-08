@@ -203,11 +203,27 @@
     }
   }
 
+  /**
+   * 错词回炉 mastery gate: the node is cleared only when the main pass had no
+   * missed word, or the retry pass left nothing unmastered.
+   */
+  function retryPassed() {
+    if (!session) return false;
+    if (session.inRetry) return !session.stillMissed.length;
+    return !session.missed.length;
+  }
+
+  function retryRemaining() {
+    if (!session) return 0;
+    return session.inRetry ? session.stillMissed.length : session.missed.length;
+  }
+
   function celebrateOnce() {
     if (!session || session.celebrated) return;
     session.celebrated = true;
     sfxVictory();
-    if (!session._cpCompleted) {
+    // Unlock the next stage ONLY when the re-drill loop is fully conquered.
+    if (!session._cpCompleted && retryPassed()) {
       session._cpCompleted = true;
       if (global.YQ && typeof global.YQ.completeCampaignNode === 'function') {
         global.YQ.completeCampaignNode('words');
@@ -990,6 +1006,12 @@
       spokenKey: '',
       tiles: null,
       quick: null,
+      // 错词回炉: words missed in the main pass are re-drilled (max 2 passes)
+      // before the stage is allowed to clear.
+      missed: [],
+      inRetry: false,
+      retryPass: 0,
+      stillMissed: [],
       stats: { correct: 0, firstTry: 0, retried: 0, revealed: 0, graded: 0, wrongWords: [] }
     };
 
@@ -1017,6 +1039,71 @@
       if (wordKey(list[i]) === key) return;
     }
     list.push(word);
+  }
+
+  /**
+   * Remember a missed word for the 错词回炉 loop. Main pass -> session.missed,
+   * retry pass -> session.stillMissed. Both are deduplicated by word key.
+   */
+  function trackMissedWord(word) {
+    if (!session || !word) return;
+    rememberWrongWord(word);
+    var list = session.inRetry ? session.stillMissed : session.missed;
+    if (!list) return;
+    var key = wordKey(word);
+    for (var i = 0; i < list.length; i++) {
+      if (wordKey(list[i]) === key) return;
+    }
+    list.push(word);
+  }
+
+  /** Fresh drill copies of missed words (one tile/card state each). */
+  function cloneWords(list) {
+    var out = [];
+    for (var i = 0; i < (list || []).length; i++) {
+      var word = enrichWord(list[i]);
+      if (word) out.push(word);
+    }
+    return out;
+  }
+
+  function enterRetryPass(words, pass) {
+    session.inRetry = true;
+    session.retryPass = pass;
+    session.words = cloneWords(words);
+    session.i = 0;
+    session.done = false;
+    session.tiles = null;
+    session.spokenKey = '';
+    session.stillMissed = [];
+    if (session.mode === 'quick' && session.quick) {
+      session.quick.flipped = false;
+      session.quick.busy = false;
+      session.quick.cardShownAt = Date.now();
+    }
+  }
+
+  /** Advance past the last word: straight to 错词回炉, or finish the drill. */
+  function advancePastEnd() {
+    if (!session.inRetry && session.missed.length > 0) {
+      enterRetryPass(session.missed, 1);
+      paint(true);
+      toast('还有 ' + session.missed.length + ' 个错词，再拼对一遍就通关！');
+      return true;
+    }
+    if (session.inRetry && session.stillMissed.length > 0 && session.retryPass < 2) {
+      var extra = cloneWords(session.stillMissed);
+      if (extra.length) {
+        enterRetryPass(extra, session.retryPass + 1);
+        paint(true);
+        toast('再巩固最后 ' + extra.length + ' 个词！');
+        return true;
+      }
+    }
+    session.i = Math.max(0, session.words.length - 1);
+    session.done = true;
+    celebrateOnce();
+    return false;
   }
 
   // ----------------------------------------------------------------- styles
@@ -1093,6 +1180,10 @@
     '.wd-play{padding:12px;margin-bottom:8px;overflow:hidden;}',
     '.wd-play.wd-correct{animation:wdOkFlash .68s ease both;}',
     '.wd-play.wd-wrong{animation:wdShake .4s ease both;}',
+    /* 错词回炉: a single calm 24px line keeps the play card on one screen. */
+    '.wd-retry-pill{display:block;height:24px;line-height:24px;margin:-4px 0 8px;padding:0 9px;border:1px solid var(--line-strong);border-left:3px solid var(--signal);background:var(--signal-tint);color:var(--ink);font-family:var(--font-sans);font-size:calc(11.5px * var(--fz, 1));font-weight:700;letter-spacing:.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}',
+    '.wd-summary-gate{border:1px solid var(--signal-border);background:var(--signal-tint);}',
+    '.wd-summary-gate .wd-summary-sub{color:var(--ink);font-weight:700;}',
     '@keyframes wdOkFlash{0%{box-shadow:inset 0 0 0 2px var(--green),0 0 0 0 rgba(24,121,78,.28)}100%{box-shadow:var(--shadow)}}',
     '@keyframes wdShake{0%,100%{transform:translateX(0)}18%{transform:translateX(-5px)}36%{transform:translateX(5px)}54%{transform:translateX(-3px)}72%{transform:translateX(3px)}}',
     /* Flatten inner chrome so the play card is one surface, not a stack of boxes. */
@@ -1336,12 +1427,15 @@
   function speakWord(word, slow, el) {
     if (!word || !YQ || typeof YQ.speak !== 'function') return;
     var reading = wordReading(word);
-    var text = reading || String(word.w || '');
+    // Speak the original kanji (雨 / 飴 / 橋 / 箸 / 花 / 鼻 / 青) so homophones
+    // stay distinct; the exact kana reading + pitch accent ride along in opts.
+    var kanji = String(word.w || '').trim();
+    var text = kanji || reading;
     if (!text) return;
-    // Vocabulary is always spoken from its exact kana reading. A completed
-    // word uses a clear learner pace (0.88x) so adjacent vowels such as
-    // あお / あう keep their two mora; the slow control still drops to 0.72x.
+    // A completed word uses a clear learner pace (0.88x) so adjacent vowels
+    // such as あお / あう keep their two mora; the slow control drops to 0.72x.
     var opts = { isJa: true, user: true, reading: reading };
+    if (typeof word.ac === 'number' && word.ac >= 0) opts.accent = word.ac;
     opts.rate = slow ? 0.72 : 0.88;
     var btn = visibleSpeakerEl() || (el && el.classList ? el : null);
     if (btn) opts.el = btn;
@@ -1580,7 +1674,7 @@
       '<div class="wd-word-main">' +
         '<span class="wd-word-kanji">' + esc(word.w) + '</span>' +
         '<span class="wd-word-reading">' + esc(word.r) + '</span>' +
-        speakerBtn(wordReading(word) || word.w, '朗读单词', { isJa: true, reading: wordReading(word) }) +
+        speakerBtn(String(word.w || '').trim() || wordReading(word), '朗读单词', { isJa: true, reading: wordReading(word) }) +
         '<span class="wd-word-srs">' + srsNote + '</span>' +
       '</div>' +
       '<div class="wd-word-meaning">' + esc(word.m || '（暂无释义）') + '</div>' +
@@ -1677,6 +1771,12 @@
     '</div>';
   }
 
+  function retryPillHtml() {
+    if (!session || !session.inRetry) return '';
+    var left = session.stillMissed.length || session.words.length;
+    return '<div class="wd-retry-pill" role="status">错词回炉 · 剩余 ' + left + ' 词，拼对即可通关</div>';
+  }
+
   function renderTiles() {
     var word = session.words[session.i];
     if (!session.tiles || session.tiles.key !== wordKey(word)) {
@@ -1693,6 +1793,7 @@
     // 390×844 screen. It returns with the filled answer once solved/revealed.
     var showTray = !flickOn || locked;
     return '<div class="card wd-play' + playClass + '" id="wd-play">' +
+      retryPillHtml() +
       renderPromptTabs() +
       renderPromptBody(word, tile) +
       (showTray ? renderTray(tile) : '') +
@@ -1722,7 +1823,7 @@
         '<div class="qcard-hint wd-front-hint">轻触卡片翻面看释义与例句</div>' +
       '</div>' +
       '<div class="wd-quick-foot">' +
-        speakerBtn(wordReading(word) || word.w, '朗读单词', { isJa: true, reading: wordReading(word) }) +
+        speakerBtn(String(word.w || '').trim() || wordReading(word), '朗读单词', { isJa: true, reading: wordReading(word) }) +
         '<button type="button" class="wd-flip-btn" data-wd-act="flip">翻面</button>' +
       '</div>' +
     '</div>';
@@ -1735,7 +1836,7 @@
       '<div class="qcard-word">' + esc(word.w) + '</div>' +
       '<div class="wd-reading-row" data-kara="1">' +
         '<div class="kara-box" data-kara="1" aria-label="' + esc(word.r) + '">' + readingKara(word) + '</div>' +
-        speakerBtn(wordReading(word) || word.w, '朗读读音', { isJa: true, reading: wordReading(word) }) +
+        speakerBtn(String(word.w || '').trim() || wordReading(word), '朗读读音', { isJa: true, reading: wordReading(word) }) +
       '</div>' +
       '<div class="qcard-mean">' + esc(word.m || '（暂无释义）') + '</div>' +
       (example
@@ -1746,12 +1847,13 @@
           '</div>'
         : '') +
       '<div class="wd-quick-foot">' +
-        speakerBtn(wordReading(word) || word.w, '朗读单词', { isJa: true, reading: wordReading(word) }) +
+        speakerBtn(String(word.w || '').trim() || wordReading(word), '朗读单词', { isJa: true, reading: wordReading(word) }) +
         '<button type="button" class="wd-flip-btn" data-wd-act="flip">收起</button>' +
       '</div>' +
     '</div>';
 
-    return '<div class="wd-quick-card' + (flipped ? ' flipped' : '') + '" data-wd-act="flip" role="button" tabindex="0" aria-label="单词卡片，轻触翻面">' +
+    return retryPillHtml() +
+    '<div class="wd-quick-card' + (flipped ? ' flipped' : '') + '" data-wd-act="flip" role="button" tabindex="0" aria-label="单词卡片，轻触翻面">' +
       '<div class="qcard-inner">' + front + back + '</div>' +
     '</div>' +
     '<div class="wd-swipes"><span>← 左滑 不会</span><span>右滑 秒认 →</span></div>' +
@@ -1759,6 +1861,20 @@
   }
 
   // ---------------------------------------------------------------- summary
+  /**
+   * Failed 错词回炉 gate: next stage stays locked. Primary CTA restarts a fresh
+   * drill with ONLY the words still unmastered; secondary leaves the node.
+   */
+  function retryGateHtml() {
+    if (!session || retryPassed()) return '';
+    var n = retryRemaining();
+    return '<div class="wd-summary-sub wd-summary-gate">还差一点就通关！还有 ' + n + ' 个错词未攻克</div>' +
+      '<div class="wd-summary-actions">' +
+        '<button type="button" class="btn primary" data-wd-act="retryRestart">↻ 重练这 ' + n + ' 个错词</button>' +
+        '<button type="button" class="btn ghost" data-wd-act="leaveNode">先回主页</button>' +
+      '</div>';
+  }
+
   function renderSummary() {
     destroyFlick();
     celebrateOnce();
@@ -1803,6 +1919,7 @@
         '<div class="wd-summary-stat again"><b>' + stats.revealed + '</b><span>看答案</span></div>' +
       '</div>' +
       '<div class="wd-summary-sub">一次拼对会按「轻松」、提示/重试后拼对按「良好」记入记忆曲线；揭示答案按「重来」。</div>' +
+      retryGateHtml() +
       '<div class="wd-summary-actions">' +
         '<button type="button" class="btn primary" data-wd-act="againDeck">再拼一组</button>' +
         '<button type="button" class="btn ghost" data-wd-act="retryMissed"' + (stats.wrongWords.length ? '' : ' disabled') + '>重练错词' + (stats.wrongWords.length ? ' (' + stats.wrongWords.length + ')' : '') + '</button>' +
@@ -2083,7 +2200,7 @@
     session.stats.retried++;
     session.combo = 0;
     sfxWrong();
-    rememberWrongWord(word);
+    trackMissedWord(word);
     haptic(28);
     toast('还差一点，再听一遍读音');
   }
@@ -2218,7 +2335,7 @@
     session.stats.retried++;
     session.combo = 0;
     sfxWrong();
-    rememberWrongWord(word);
+    trackMissedWord(word);
     paint(false);
     haptic(28);
   }
@@ -2253,7 +2370,7 @@
     session.stats.revealed++;
     session.combo = 0;
     sfxWrong();
-    rememberWrongWord(word);
+    trackMissedWord(word);
     paint(false);
     speakWord(word, false);
     toast(srsEngine() ? '已揭示答案，按「重来」记入 FSRS' : '已揭示答案');
@@ -2269,9 +2386,7 @@
       session.quick.cardShownAt = Date.now();
     }
     if (session.i >= session.words.length) {
-      session.i = session.words.length - 1;
-      session.done = true;
-      celebrateOnce();
+      if (advancePastEnd()) return;
     }
     paint(true);
   }
@@ -2314,6 +2429,7 @@
     if (kind === 'again') {
       session.combo = 0;
       sfxWrong();
+      trackMissedWord(word);
     } else {
       session.combo = (session.combo || 0) + 1;
       sfxCorrect(session.combo);
@@ -2330,12 +2446,8 @@
       q.flipped = false;
       q.cardShownAt = Date.now();
       session.spokenKey = '';
-      if (session.i >= session.words.length) {
-        session.i = session.words.length - 1;
-        session.done = true;
-        celebrateOnce();
-      }
-      paint(true);
+      if (session.i >= session.words.length) advancePastEnd();
+      else paint(true);
     }, 215);
   }
 
@@ -2366,6 +2478,30 @@
     session = createSession(mode, level, missed);
     if (session.mode === 'tiles') session.prompt = prompt === 'meaning' ? 'meaning' : 'audio';
     paint(true);
+  }
+
+  /** Restart a fresh drill with ONLY the words still unmastered. */
+  function retryRestart() {
+    if (!session) return;
+    var words = retryRemaining() && session.inRetry ? session.stillMissed.slice() : session.missed.slice();
+    var mode = session.mode;
+    var level = session.level;
+    var prompt = session.prompt;
+    var title = session.title;
+    destroyFlick();
+    session = createSession(mode, level, words);
+    session.prompt = prompt === 'meaning' ? 'meaning' : 'audio';
+    if (title) session.title = title;
+    paint(true);
+    toast('重练 ' + session.words.length + ' 个错词，拼对即可通关！');
+  }
+
+  /** Leave the unfinished node (no unlock) and head home. */
+  function leaveNode() {
+    if (global.YQ && typeof global.YQ.cancelCampaignNode === 'function') {
+      try { global.YQ.cancelCampaignNode(); } catch (e) { /* ignore */ }
+    }
+    backHome();
   }
 
   function ensureDrillRendered() {
@@ -2559,6 +2695,12 @@
         break;
       case 'retryMissed':
         retryMissed();
+        break;
+      case 'retryRestart':
+        retryRestart();
+        break;
+      case 'leaveNode':
+        leaveNode();
         break;
       default:
         break;

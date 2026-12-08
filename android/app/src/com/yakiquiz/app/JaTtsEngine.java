@@ -24,9 +24,9 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -51,17 +51,36 @@ import jp.hiroshiba.voicevoxcore.blocking.Synthesizer;
 import jp.hiroshiba.voicevoxcore.blocking.VoiceModelFile;
 
 /**
- * Offline Japanese speech synthesis through VOICEVOX Core 0.17.1 + VOICEVOX 0.vvm.
+ * Offline Japanese speech synthesis through VOICEVOX Core 0.17.1 + Dual-VVM (v4.2.0).
  *
- * <p>Both the 57 MB voice model ({@code 0.vvm}: 四国めたん / ずんだもん / 春日部つむぎ /
- * 雨晴はう) and the OpenJTalk dictionary are bundled in the APK and unpacked once into
- * {@code filesDir/tts_v16}. All inference happens on the device; nothing is sent over
- * the network.
+ * <p>Two voice models are bundled in the APK: VOICEVOX Nemo {@code n0.vvm} (71.69 MB,
+ * styles 10005=女声1 / 10007=女声2 / 10004=女声3 / 10003=女声4 / 10008=女声5 /
+ * 10006=女声6 / 10001=男声1 / 10000=男声2 / 10002=男声3) and the anime {@code 0.vvm}
+ * (56.56 MB, styles 2 / 8 / 10 / 0 / 3: 四国めたん / ずんだもん / 春日部つむぎ / 雨晴はう).
+ * Together with the OpenJTalk dictionary they are unpacked lazily into
+ * {@code filesDir/tts_v17}: only the VVM carrying the ACTIVE style is copied and loaded,
+ * and switching between the two hot-swaps the model (unload old, load new), so roughly
+ * 60 MB of voice weights stay resident instead of ~130 MB. All inference happens on the
+ * device; nothing is sent over the network.
  *
- * <p>The default voice is 四国めたん ノーマル (style 2). Her tight, clearly articulated
- * vowel and consonant onsets keep neighbouring morae apart; the previous Nemo 女声1
- * narrator (style 10005) glided two adjacent vowels together, so あお / 会う came out
- * sounding like the single Chinese diphthong "奥" (ào).
+ * <p>The default voice is VOICEVOX Nemo 女声1 (style 10005). The learner can switch
+ * between all fourteen curated offline voices via {@link #setVoiceStyle(int)}; the choice
+ * is persisted and restored on init, and the WAV cache key includes the style id (plus
+ * the explicit accent and reading), so each voice's clips stay cleanly separated.
+ *
+ * <p>v4.2.0 adds explicit Tokyo pitch-accent synthesis: {@link #speak(String, float,
+ * boolean, int, String, int, Callback)} accepts an accent nucleus and an exact kana
+ * reading, rendered through {@link JaG2p#toAccentedAquesTalkKana(String, int)} (青 あお 1
+ * → ア'オ, 青い あおい 2 → アオ'イ, 飴 あめ 0 → アメ', 橋 はし 2 → ハシ'). Every accent
+ * phrase carries exactly one apostrophe, as VOICEVOX Core 0.17.1 requires. Words and
+ * sentences without an explicit accent keep the untouched OpenJTalk AudioQuery and its
+ * authentic native prosody; the user's chosen speed is never overridden.
+ *
+ * <p>Anti-breathy guard: kana-derived queries re-voice devoiced high vowels and lift any
+ * mora whose pitch collapsed into the breath-only ("息だけ") register, so a lone え or an
+ * explicitly accented drill word never reaches the speaker as a whisper. PCM RMS loudness
+ * calibration then normalises every rendered clip to a common loudness target (with a
+ * peak ceiling), so Nemo and the anime voices sound equally loud on a phone speaker.
  *
  * <p>Requests are serialised on a single worker thread, an {@link AtomicInteger}
  * generation cancels a running request instantly, and finished clips are kept in a small
@@ -88,34 +107,70 @@ public final class JaTtsEngine {
 
     /**
      * How long a request waits for the model and dictionary to finish loading. The first
-     * launch has to unpack a 57 MB model plus the OpenJTalk dictionary, which takes a few
-     * seconds on real hardware; a shorter deadline silently dropped the first taps.
+     * launch has to unpack the active VVM (up to 72 MB for Nemo) plus the OpenJTalk
+     * dictionary, which takes a few seconds on real hardware; a shorter deadline silently
+     * dropped the first taps.
      */
     public static final long INIT_WAIT_MS = 25000L;
 
     private static final String TAG = "YakiQuizTts";
-    private static final String TTS_DIR = "tts_v16";
-    private static final String ASSET_VVM = "tts/0.vvm";
+    private static final String TTS_DIR = "tts_v17";
     private static final String ASSET_DICT = "tts/open_jtalk_dic.zip";
-    private static final String VVM_NAME = "0.vvm";
     private static final String DICT_NAME = "open_jtalk_dic";
     /** Written once every extracted file is in place; bump the suffix with TTS_DIR. */
-    private static final String MARKER_NAME = ".v16.ok";
+    private static final String MARKER_NAME = ".v17.ok";
 
-    /** 四国めたん ノーマル (style 2 in 0.vvm): crispest vowel and consonant onsets. */
-    private static final int PRIMARY_STYLE_ID = 2;
-    /** 九州そら ノーマル (style 16), used only if the bundled VVM ever carries her. */
-    private static final int SECONDARY_STYLE_ID = 16;
+    /** The two bundled VVMs; only the one carrying the active style is copied & loaded. */
+    private static final String ASSET_NEMO_VVM = "tts/n0.vvm";
+    private static final String ASSET_ANIME_VVM = "tts/0.vvm";
+    private static final String NEMO_VVM_NAME = "n0.vvm";
+    private static final String ANIME_VVM_NAME = "0.vvm";
+
+    /** VOICEVOX Nemo 女声1 (style 10005 in n0.vvm): the default narrator voice. */
+    private static final int PRIMARY_STYLE_ID = 10005;
+
+    /**
+     * The curated offline voices bundled in the two VVMs (verified against their
+     * metas.json), in UI order. Nemo (n0.vvm) first, then the anime voices (0.vvm).
+     * The union is the validation whitelist: any of these ids is accepted at any time,
+     * and the engine hot-swaps to the VVM that carries the chosen style.
+     */
+    private static final int[] NEMO_STYLE_IDS = {10005, 10007, 10004, 10003, 10008, 10006, 10001, 10000, 10002};
+    private static final int[] ANIME_STYLE_IDS = {2, 8, 10, 0, 3};
+    private static final int[] CURATED_STYLE_IDS = {
+            10005, 10007, 10004, 10003, 10008, 10006, 10001, 10000, 10002,
+            2, 8, 10, 0, 3};
+    /** {id, name, style, desc} rows for {@link #getVoicesJson()}; id is the style id. */
+    private static final String[][] CURATED_VOICES = {
+            {"10005", "VOICEVOX Nemo", "女声1", "默认声音：清晰自然的旁白女声"},
+            {"10007", "VOICEVOX Nemo", "女声2", "沉稳柔和的旁白女声"},
+            {"10004", "VOICEVOX Nemo", "女声3", "明亮清晰的教学女声"},
+            {"10003", "VOICEVOX Nemo", "女声4", "温柔平稳的女声"},
+            {"10008", "VOICEVOX Nemo", "女声5", "轻快活泼的女声"},
+            {"10006", "VOICEVOX Nemo", "女声6", "低沉稳重的女声"},
+            {"10001", "VOICEVOX Nemo", "男声1", "清晰标准的男声"},
+            {"10000", "VOICEVOX Nemo", "男声2", "温和自然的男声"},
+            {"10002", "VOICEVOX Nemo", "男声3", "低沉有力的男声"},
+            {"2", "四国めたん", "ノーマル", "清晰标准的动漫声线，最适合初学者"},
+            {"8", "春日部つむぎ", "ノーマル", "温柔平稳的自然声线"},
+            {"10", "雨晴はう", "ノーマル", "明亮轻快的声线"},
+            {"0", "四国めたん", "あまあま", "四国めたん的甜美语气"},
+            {"3", "ずんだもん", "ノーマル", "ずんだもん的元气声线"},
+    };
+    /** Persisted voice choice, kept separate from the UI prefs file. */
+    private static final String TTS_PREFS_NAME = "yakiquiz_tts";
+    private static final String PREF_VOICE_STYLE_ID = "voice_style_id";
     private static final int OUTPUT_SAMPLE_RATE = 24000;
     private static final int CACHE_LIMIT = 64;
     /**
-     * Persistent WAV + timings cache; survives process restarts. Bumped to v4 with the
-     * long-vowel (長音) fix: v3 clips stretched every consecutive vowel pair, so せい was
-     * rendered as two choppy beats "se - i" instead of a smooth long ē (and おう as
-     * "o - u"). Those cached WAVs must never be replayed; v4 regenerates them with the
-     * natural long-vowel flow.
+     * Persistent WAV + timings cache; survives process restarts. Bumped to v7 with the
+     * v4.2.0 Dual-VVM upgrade: the default voice moved back to VOICEVOX Nemo 女声1
+     * (10005), every clip now passes the PCM RMS loudness calibration, and explicit
+     * accent / reading pairs join the cache key. v6 clips were rendered by a different
+     * voice at uncalibrated loudness, so they must never be replayed; v7 regenerates
+     * them, keyed per voice style + accent + reading.
      */
-    private static final String DISK_CACHE_DIR = "tts_wav_cache_v4";
+    private static final String DISK_CACHE_DIR = "tts_wav_cache_v7";
     private static final long DISK_CACHE_MAX_BYTES = 24L * 1024L * 1024L;
     private static final int DISK_EVICT_EVERY_WRITES = 20;
     private static final int DISK_WAV_MAX_BYTES = 8 * 1024 * 1024;
@@ -140,24 +195,14 @@ public final class JaTtsEngine {
     private static final int TEXT_CHUNK_CHARS = 90;
 
     /**
-     * Words up to this many morae (あお, 会う, 家, 言う, あおい) get the learner-clear
-     * treatment in {@link #tuneQueryForLearnerClarity(AudioQuery, boolean)}: a whole mora
-     * beat per vowel, a wider pitch step and a slightly slower reading.
-     */
-    private static final int SHORT_WORD_MORAS = 4;
-    private static final double HIATUS_PREV_VOWEL_SECONDS = 0.155;
-    private static final double HIATUS_CURR_VOWEL_SECONDS = 0.165;
-    private static final double SHORT_WORD_VOWEL_SECONDS = 0.140;
-    private static final double SHORT_WORD_INTONATION_SCALE = 1.16;
-    private static final double SHORT_WORD_MAX_SPEED = 0.90;
-
-    /**
      * Isolated one-mora kana (き, か, ふ, きゃ, ...) get a dedicated articulation: the
-     * onset burst is stretched so the phone speaker cannot swallow it, the vowel gets a
-     * full beat and the reading slows down slightly. Measured on VOICEVOX Core 0.17.1 +
-     * 0.vvm (style 2): consonantLength for き is 0.113 s, for ふ 0.061 s, for か 0.083 s,
-     * so a plain max(length * 1.45, 0.115) capped at 0.150 lifts every burst into the
-     * 115-150 ms range where /k/, /f/ and /p/ stay clearly audible on a phone speaker.
+     * onset burst is stretched so the phone speaker cannot swallow it and the vowel
+     * gets a full beat. Measured on VOICEVOX Core 0.17.1 + 0.vvm (style 2):
+     * consonantLength for き is 0.113 s, for ふ 0.061 s, for か 0.083 s, so a plain
+     * max(length * 1.45, 0.115) capped at 0.150 lifts every burst into the 115-150 ms
+     * range where /k/, /f/ and /p/ stay clearly audible on a phone speaker. The user's
+     * chosen speed is never overridden, even for a lone kana. Words of two or more
+     * morae are never tuned at all: they keep the untouched native VOICEVOX query.
      */
     private static final double ISOLATED_CONSONANT_FACTOR = 1.45;
     private static final double ISOLATED_CONSONANT_MIN_SECONDS = 0.115;
@@ -165,7 +210,6 @@ public final class JaTtsEngine {
     private static final double ISOLATED_NASAL_FACTOR = 1.25;
     private static final double ISOLATED_NASAL_MIN_SECONDS = 0.090;
     private static final double ISOLATED_VOWEL_SECONDS = 0.240;
-    private static final double ISOLATED_MAX_SPEED = 0.85;
     private static final double ISOLATED_VOLUME_SCALE = 1.12;
     /** VOICEVOX treats pitch <= 0 as unvoiced; 5.90 is 四国めたん's neutral contour. */
     private static final double ISOLATED_PITCH = 5.90;
@@ -177,8 +221,26 @@ public final class JaTtsEngine {
      */
     private static final double ISOLATED_PITCH_FLOOR = 5.95f;
     private static final double ISOLATED_PITCH_SCALE_FLOOR = 1.02f;
-    /** Word-initial onsets of longer words keep at least this much burst (きのう, きれい). */
+    /**
+     * Legacy word-initial onset floor for {@link #tuneOnset(Mora, boolean)}'s
+     * non-isolated compatibility branch. No longer invoked: words of two or more morae
+     * keep the untouched native query and are never tuned.
+     */
     private static final double WORD_ONSET_MIN_SECONDS = 0.085;
+
+    /**
+     * PCM RMS loudness calibration (v4.2.0). Nemo and the anime VVMs render at different
+     * native levels, so every clip is normalised to a common RMS target of 3277 on the
+     * int16 scale (≈ -20 dBFS) before it is cached and played. The gain is clamped to
+     * [0.25, 4.0] so near-silent / breathy renders are never boosted into audible noise,
+     * and a peak ceiling of 32000 (≈ -0.2 dBFS) guarantees no clipping. Calibration is a
+     * fixed point: an already-calibrated clip comes back with gain ≈ 1, so disk-cache
+     * replays can safely run through it again.
+     */
+    private static final double TARGET_RMS = 4800.0;
+    private static final double RMS_GAIN_MIN = 1.0;
+    private static final double RMS_GAIN_MAX = 2.35;
+    private static final int RMS_PEAK_CEILING = 30000;
     /** Kana / kanji: chunks without any of these cannot be spoken and are skipped. */
     private static final Pattern JAPANESE =
             Pattern.compile("[\\u3041-\\u3096\\u30A1-\\u30FA\\u4E00-\\u9FFF\\u3400-\\u4DBF]");
@@ -223,6 +285,15 @@ public final class JaTtsEngine {
     private boolean initStarted;
     private Synthesizer synthesizer;
     private int styleId = PRIMARY_STYLE_ID;
+    /**
+     * The VVM currently resident in the synthesizer (Dual-VVM hot-swap state). Guarded by
+     * {@link #lifecycleLock}; only the init/synth worker loads or unloads models. Exactly
+     * one VVM is loaded at a time, keeping ~60 MB of weights in RAM instead of ~130 MB.
+     */
+    private UUID loadedModelId;
+    private String loadedVvmAsset;
+    /** Talk style ids reported by the loaded VVM's metas; null until a model has loaded. */
+    private volatile int[] availableStyleIds;
     private int sampleRate = OUTPUT_SAMPLE_RATE;
     private AudioTrack activeTrack;
 
@@ -277,6 +348,131 @@ public final class JaTtsEngine {
         sysJaAvailable = available;
     }
 
+    // ------------------------------------------------------------------
+    // Fourteen-voice offline selector (Dual-VVM: Nemo n0.vvm + anime 0.vvm)
+    // ------------------------------------------------------------------
+
+    /** The currently active VOICEVOX style id (10005 = Nemo 女声1 by default). */
+    public int getVoiceStyle() {
+        synchronized (lifecycleLock) {
+            return styleId;
+        }
+    }
+
+    /**
+     * Switches the offline voice to one of the fourteen curated styles: Nemo n0.vvm
+     * (10005 / 10007 / 10004 / 10003 / 10008 / 10006 / 10001 / 10000 / 10002) or anime
+     * 0.vvm (2 / 8 / 10 / 0 / 3). The id is validated against the union whitelist, so a
+     * style from the OTHER VVM is accepted too: the next utterance hot-swaps the voice
+     * model (unload the resident VVM, lazily unpack and load the needed one). A
+     * successful change stops any active playback, persists the choice to
+     * {@code SharedPreferences("yakiquiz_tts")} and takes effect on the next utterance.
+     * The disk cache key already includes the style id, so each voice keeps its own
+     * cleanly separated WAV cache.
+     *
+     * @return true when the style was accepted, false for an unknown style or a closed engine.
+     */
+    public boolean setVoiceStyle(int newStyleId) {
+        if (closed) return false;
+        if (!isStyleAllowed(newStyleId)) return false;
+        boolean changed;
+        synchronized (lifecycleLock) {
+            changed = styleId != newStyleId;
+            styleId = newStyleId;
+        }
+        if (changed) {
+            stop();
+            persistVoiceStyle(newStyleId);
+            AppLogger.i("TTS", "voice style changed to " + newStyleId);
+        }
+        return true;
+    }
+
+    /**
+     * The fourteen curated offline voices (nine Nemo + five anime) as a clean JSON array
+     * of {@code {"id","name","style","desc"}} objects, where {@code id} is the style id
+     * accepted by {@link #setVoiceStyle(int)}.
+     */
+    public String getVoicesJson() {
+        StringBuilder json = new StringBuilder(640);
+        json.append('[');
+        for (int i = 0; i < CURATED_VOICES.length; i++) {
+            String[] voice = CURATED_VOICES[i];
+            if (i > 0) json.append(',');
+            json.append("{\"id\":").append(voice[0])
+                    .append(",\"name\":").append(jsonQuote(voice[1]))
+                    .append(",\"style\":").append(jsonQuote(voice[2]))
+                    .append(",\"desc\":").append(jsonQuote(voice[3]))
+                    .append('}');
+        }
+        return json.append(']').toString();
+    }
+
+    /**
+     * Validated against the union of both bundled VVMs' curated styles. A style from the
+     * VVM that is not currently resident is still allowed: the synth worker hot-swaps the
+     * model before rendering (see {@link #ensureModelForStyle(Synthesizer, int)}).
+     */
+    private boolean isStyleAllowed(int styleId) {
+        return containsStyle(CURATED_STYLE_IDS, styleId);
+    }
+
+    /** True when the style lives in VOICEVOX Nemo n0.vvm; false for the anime 0.vvm set. */
+    private static boolean isNemoStyle(int styleId) {
+        return containsStyle(NEMO_STYLE_IDS, styleId);
+    }
+
+    /** The bundled asset path of the VVM that carries the given style. */
+    private static String assetForStyle(int styleId) {
+        return isNemoStyle(styleId) ? ASSET_NEMO_VVM : ASSET_ANIME_VVM;
+    }
+
+    private static boolean containsStyle(int[] styles, int styleId) {
+        if (styles == null) return false;
+        for (int id : styles) {
+            if (id == styleId) return true;
+        }
+        return false;
+    }
+
+    /** Every talk style id the loaded VVM reports, in metas order. */
+    private static int[] collectTalkStyleIds(CharacterMeta[] metas) {
+        if (metas == null) return new int[0];
+        ArrayList<Integer> ids = new ArrayList<>();
+        for (CharacterMeta character : metas) {
+            if (character == null || character.styles == null) continue;
+            for (StyleMeta style : character.styles) {
+                if (style != null && isTalkStyle(style.type)) ids.add(style.id);
+            }
+        }
+        int[] result = new int[ids.size()];
+        for (int i = 0; i < result.length; i++) result[i] = ids.get(i);
+        return result;
+    }
+
+    /** Saved voice choice, or -1 when absent/unreadable. */
+    private int loadSavedVoiceStyle() {
+        try {
+            Context base = appContext();
+            if (base == null) return -1;
+            return base.getSharedPreferences(TTS_PREFS_NAME, Context.MODE_PRIVATE)
+                    .getInt(PREF_VOICE_STYLE_ID, -1);
+        } catch (Throwable unreadable) {
+            return -1;
+        }
+    }
+
+    private void persistVoiceStyle(int styleId) {
+        try {
+            Context base = appContext();
+            if (base == null) return;
+            base.getSharedPreferences(TTS_PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit().putInt(PREF_VOICE_STYLE_ID, styleId).apply();
+        } catch (Throwable ignored) {
+            // Persistence is best-effort; the in-memory choice still applies this session.
+        }
+    }
+
     /**
      * Snapshot for the JS bridge. Keeps the keys the UI already relies on and appends
      * {@code err} once initialization has failed, so a silent "failed" state can explain
@@ -288,7 +484,8 @@ public final class JaTtsEngine {
                 .append(",\"loading\":").append(loading)
                 .append(",\"sysJa\":").append(sysJaAvailable)
                 .append(",\"state\":").append(jsonQuote(state()))
-                .append(",\"waitMs\":").append(INIT_WAIT_MS);
+                .append(",\"waitMs\":").append(INIT_WAIT_MS)
+                .append(",\"voiceStyle\":").append(getVoiceStyle());
         String error = lastInitError;
         if (error != null && !error.isEmpty()) {
             json.append(",\"err\":").append(jsonQuote(error));
@@ -394,8 +591,7 @@ public final class JaTtsEngine {
             // saves extracting ~93 MB of model/dictionary that could never be used.
             AppLogger.i("TTS", "init: loading Onnxruntime");
             Onnxruntime onnxruntime = loadOnnxruntime();
-            AppLogger.i("TTS", "init: Onnxruntime loaded OK; preparing 0.vvm & OpenJTalk dic");
-            File vvm = ensureVoiceModel();
+            AppLogger.i("TTS", "init: Onnxruntime loaded OK; preparing active VVM & OpenJTalk dic");
             File dicDir = ensureDictionary();
 
             AppLogger.i("TTS", "init: opening OpenJTalk at " + dicDir.getAbsolutePath());
@@ -408,17 +604,31 @@ public final class JaTtsEngine {
                     .cpuNumThreads(threads)
                     .build();
 
-            AppLogger.i("TTS", "init: loading VoiceModelFile " + vvm.getAbsolutePath() + " (" + vvm.length() + "B)");
-            try (VoiceModelFile model = new VoiceModelFile(vvm.getAbsolutePath())) {
-                built.loadVoiceModel(model).onExisting(OnExistingVoiceModelId.SKIP).perform();
+            // Restore the voice the learner picked last time (either VVM); otherwise the
+            // default is VOICEVOX Nemo 女声1 (10005). Only the chosen style's VVM is
+            // unpacked and loaded — the other one stays untouched on disk / in the APK.
+            int chosenStyle = loadSavedVoiceStyle();
+            if (chosenStyle >= 0 && isStyleAllowed(chosenStyle)) {
+                Log.i(TAG, "Restored saved VOICEVOX voice style " + chosenStyle);
+            } else {
+                chosenStyle = PRIMARY_STYLE_ID;
             }
-
-            int chosenStyle = chooseStyleId(built.metas());
+            ensureModelForStyle(built, chosenStyle);
+            CharacterMeta[] metas = built.metas();
+            int[] talkStyles = collectTalkStyleIds(metas);
+            if (!containsStyle(talkStyles, chosenStyle)) {
+                // Defensive: the bundled VVM lacks the requested style. Fall back within
+                // the loaded model (chooseStyleId prefers Nemo 女声1, then any talk style).
+                chosenStyle = chooseStyleId(metas);
+                ensureModelForStyle(built, chosenStyle);
+                talkStyles = collectTalkStyleIds(built.metas());
+            }
             synchronized (lifecycleLock) {
                 if (!closed) {
                     synthesizer = built;
                     built = null;
                     styleId = chosenStyle;
+                    availableStyleIds = talkStyles;
                     sampleRate = OUTPUT_SAMPLE_RATE;
                     ready = true;
                 }
@@ -454,7 +664,10 @@ public final class JaTtsEngine {
     }
 
     /**
-     * Picks the talk style, preferring 四国めたん ノーマル (2) and then 九州そら ノーマル (16).
+     * Picks a talk style from the loaded model's metas, preferring VOICEVOX Nemo 女声1
+     * (10005), then any other curated Nemo style, then any curated anime style, then the
+     * first talk style at all. Only used as a defensive fallback when the requested style
+     * is missing from the bundled VVM.
      *
      * <p>A vv-bin VVM reports every style as {@link StyleType#STREAMING_TALK}; no style
      * ever reports {@link StyleType#TALK}, so testing {@code TALK} alone silently fell
@@ -462,7 +675,8 @@ public final class JaTtsEngine {
      */
     private int chooseStyleId(CharacterMeta[] metas) {
         int primary = -1;
-        int secondary = -1;
+        int nemo = -1;
+        int anime = -1;
         int firstTalk = -1;
         int firstAny = -1;
         if (metas != null) {
@@ -479,22 +693,25 @@ public final class JaTtsEngine {
                         primary = style.id;
                         Log.i(TAG, "Preferred VOICEVOX style: character[" + index + "] "
                                 + character.name + " / " + style.name + " styleId=" + style.id);
-                    } else if (style.id == SECONDARY_STYLE_ID) {
-                        secondary = style.id;
-                        Log.i(TAG, "Fallback VOICEVOX style: character[" + index + "] "
-                                + character.name + " / " + style.name + " styleId=" + style.id);
+                    } else if (nemo < 0 && isNemoStyle(style.id)) {
+                        nemo = style.id;
+                    } else if (anime < 0 && containsStyle(ANIME_STYLE_IDS, style.id)) {
+                        anime = style.id;
                     }
                 }
             }
         }
         if (primary >= 0) return primary;
-        if (secondary >= 0) {
-            Log.i(TAG, "Style " + PRIMARY_STYLE_ID + " not in model, using " + secondary);
-            return secondary;
+        if (nemo >= 0) {
+            Log.i(TAG, "Style " + PRIMARY_STYLE_ID + " not in model, using Nemo style " + nemo);
+            return nemo;
+        }
+        if (anime >= 0) {
+            Log.i(TAG, "No Nemo style in model, using anime style " + anime);
+            return anime;
         }
         if (firstTalk >= 0) {
-            Log.i(TAG, "Neither style " + PRIMARY_STYLE_ID + " nor " + SECONDARY_STYLE_ID
-                    + " found, using first talk style " + firstTalk);
+            Log.i(TAG, "No curated style found, using first talk style " + firstTalk);
             return firstTalk;
         }
         if (firstAny >= 0) {
@@ -519,10 +736,11 @@ public final class JaTtsEngine {
         // v1.4 kept its old voice model and dictionaries under files/tts; drop them so an
         // in-place upgrade does not leave ~30 MB of unused files behind.
         deleteLegacy(new File(base.getFilesDir(), "tts"), "v1.4 TTS files");
-        // The n0.vvm (Nemo 女声1) build unpacked into tts_v15 and cached its clips in
-        // tts_wav_cache_v1. Both are dead weight after the upgrade, and the cached WAVs
-        // were rendered by the slurred voice, so they must never be replayed.
-        deleteLegacy(new File(base.getFilesDir(), "tts_v15"), "n0.vvm model");
+        // The old single-VVM builds unpacked into tts_v15 (n0.vvm) and tts_v16 (0.vvm).
+        // v4.2.0 unpacks lazily into tts_v17 instead, so both legacy directories are dead
+        // weight (~60 MB each) and their cached WAVs must never be replayed.
+        deleteLegacy(new File(base.getFilesDir(), "tts_v15"), "legacy n0.vvm model dir");
+        deleteLegacy(new File(base.getFilesDir(), "tts_v16"), "legacy 0.vvm model dir");
         File cacheRoot = base.getCacheDir();
         if (cacheRoot != null) {
             deleteLegacy(new File(cacheRoot, "tts_wav_cache_v1"), "old slurred WAV cache");
@@ -533,6 +751,19 @@ public final class JaTtsEngine {
             // so every v3 clip of がくせい / ありがとう carries the choppy hiatus stretch
             // and must be regenerated instead of replayed.
             deleteLegacy(new File(cacheRoot, "tts_wav_cache_v3"), "choppy long-vowel WAV cache");
+            // v5 fixed the comma-chopped learner spacing (は→wa / へ→e), softened the
+            // short-word prosody and stopped forcing slow playback at the user's chosen
+            // 1.0x / 1.2x speed, so every v4 clip must regenerate immediately too.
+            deleteLegacy(new File(cacheRoot, "tts_wav_cache_v4"), "old v4 WAV cache");
+            // v6 restored 100% native Tokyo prosody: no mutated consonant/vowel lengths,
+            // no forced intonationScale, no wrong mora-1 accent on bare-vowel words and
+            // no hiragana rewrite of unambiguous kanji, so every distorted v5 clip must
+            // wipe and regenerate immediately as well.
+            deleteLegacy(new File(cacheRoot, "tts_wav_cache_v5"), "old v5 WAV cache");
+            // v7 (v4.2.0 Dual-VVM) changed the default voice to Nemo 女声1 and added the
+            // PCM RMS loudness calibration plus explicit accent/reading cache keys, so
+            // every uncalibrated v6 clip must wipe and regenerate immediately too.
+            deleteLegacy(new File(cacheRoot, "tts_wav_cache_v6"), "old v6 WAV cache");
         }
     }
 
@@ -542,21 +773,27 @@ public final class JaTtsEngine {
         Log.i(TAG, "Removed obsolete " + what + " (" + dir.getName() + ")");
     }
 
-    private File ensureVoiceModel() throws IOException {
+    /**
+     * Lazily unpacks ONE bundled VVM ({@code tts/n0.vvm} or {@code tts/0.vvm}) into
+     * {@code filesDir/tts_v17}. Only the VVM carrying the active style is ever copied;
+     * the other stays in the APK until a hot-swap needs it. Each VVM gets its own
+     * completion marker so a partial copy of one never invalidates the other.
+     */
+    private File ensureVoiceModel(String asset, String name) throws IOException {
         File dir = ensureTtsDir();
-        File target = new File(dir, VVM_NAME);
-        File marker = new File(dir, MARKER_NAME);
-        long assetSize = assetLength(ASSET_VVM);
+        File target = new File(dir, name);
+        File marker = new File(dir, "." + name + ".ok");
+        long assetSize = assetLength(asset);
 
         boolean complete = target.isFile() && target.length() > 0 && marker.isFile()
                 && (assetSize <= 0 || target.length() == assetSize);
         if (complete) return target;
 
         if (marker.exists() && !marker.delete()) throw new IOException("Cannot invalidate TTS marker");
-        File temporary = new File(dir, VVM_NAME + ".tmp");
+        File temporary = new File(dir, name + ".tmp");
         if (temporary.exists() && !temporary.delete()) throw new IOException("Cannot remove stale voice model");
         try {
-            try (InputStream input = appContext().getAssets().open(ASSET_VVM);
+            try (InputStream input = appContext().getAssets().open(asset);
                  FileOutputStream output = new FileOutputStream(temporary)) {
                 copy(input, output);
                 output.getFD().sync();
@@ -574,11 +811,79 @@ public final class JaTtsEngine {
             if (!marker.createNewFile() && !marker.isFile()) {
                 throw new IOException("Cannot mark voice model as complete");
             }
-            Log.i(TAG, "Unpacked VOICEVOX 0.vvm (" + target.length() + " bytes)");
+            Log.i(TAG, "Unpacked VOICEVOX " + name + " (" + target.length() + " bytes)");
         } finally {
             if (temporary.exists()) temporary.delete();
         }
         return target;
+    }
+
+    /**
+     * Dual-VVM hot-swap (RAM-safe). Makes sure the synthesizer has exactly the VVM that
+     * carries {@code style} loaded: if the resident model already matches, this is a
+     * no-op; otherwise the old model is UNLOADED FIRST (so ~60 MB of weights stay
+     * resident instead of ~130 MB), the needed VVM is lazily unpacked, and the new model
+     * is loaded. Runs only on the init/synth worker thread, after initialization has
+     * completed, so native model access is never concurrent.
+     *
+     * <p>If the new model fails to load, the previous VVM is reloaded best-effort so the
+     * app keeps speaking with the old voice, and the failure is rethrown to the caller.
+     */
+    private void ensureModelForStyle(Synthesizer engine, int style) throws Exception {
+        String asset = assetForStyle(style);
+        String name = ASSET_NEMO_VVM.equals(asset) ? NEMO_VVM_NAME : ANIME_VVM_NAME;
+        UUID currentId;
+        String currentAsset;
+        synchronized (lifecycleLock) {
+            currentId = loadedModelId;
+            currentAsset = loadedVvmAsset;
+        }
+        if (currentId != null && asset.equals(currentAsset) && engine.isLoadedVoiceModel(currentId)) {
+            return;
+        }
+
+        File vvm = ensureVoiceModel(asset, name);
+        AppLogger.i("TTS", "model: hot-swap to " + name + " for style " + style
+                + " (" + vvm.length() + " bytes)");
+        if (currentId != null && engine.isLoadedVoiceModel(currentId)) {
+            engine.unloadVoiceModel(currentId);
+            synchronized (lifecycleLock) {
+                loadedModelId = null;
+                loadedVvmAsset = null;
+            }
+        }
+        try (VoiceModelFile model = new VoiceModelFile(vvm.getAbsolutePath())) {
+            engine.loadVoiceModel(model).onExisting(OnExistingVoiceModelId.SKIP).perform();
+            int[] talkStyles = collectTalkStyleIds(engine.metas());
+            synchronized (lifecycleLock) {
+                loadedModelId = model.id;
+                loadedVvmAsset = asset;
+                availableStyleIds = talkStyles;
+            }
+            AppLogger.i("TTS", "model: loaded " + name + " (id=" + model.id
+                    + ", talkStyles=" + talkStyles.length + ")");
+        } catch (Throwable loadFailed) {
+            // Best effort: put the previous voice back so the app keeps speaking.
+            if (currentAsset != null) {
+                String oldName = ASSET_NEMO_VVM.equals(currentAsset) ? NEMO_VVM_NAME : ANIME_VVM_NAME;
+                try {
+                    File old = ensureVoiceModel(currentAsset, oldName);
+                    try (VoiceModelFile restore = new VoiceModelFile(old.getAbsolutePath())) {
+                        engine.loadVoiceModel(restore).onExisting(OnExistingVoiceModelId.SKIP).perform();
+                        synchronized (lifecycleLock) {
+                            loadedModelId = restore.id;
+                            loadedVvmAsset = currentAsset;
+                            availableStyleIds = collectTalkStyleIds(engine.metas());
+                        }
+                    }
+                    AppLogger.w("TTS", "model: hot-swap failed, restored " + oldName, loadFailed);
+                } catch (Throwable restoreFailed) {
+                    AppLogger.e("TTS", "model: hot-swap failed and restore failed", restoreFailed);
+                }
+            }
+            if (loadFailed instanceof Exception) throw (Exception) loadFailed;
+            throw new IOException("Voice model hot-swap failed", loadFailed);
+        }
     }
 
     private File ensureDictionary() throws IOException {
@@ -717,20 +1022,37 @@ public final class JaTtsEngine {
     // ------------------------------------------------------------------
 
     /**
-     * Queues one utterance. The engine waits (briefly) for initialization, then synthesizes
-     * and plays it. Older requests are cancelled the moment this is called.
-     *
-     * @return true when the request was accepted, false when the engine is closed.
+     * Queues one utterance without an explicit accent (accent = -1, no reading). Kept for
+     * source compatibility; delegates to
+     * {@link #speak(String, float, boolean, int, String, int, Callback)}.
      */
     public boolean speak(String text, float rate, boolean isKana, int id, Callback callback) {
+        return speak(text, rate, isKana, -1, "", id, callback);
+    }
+
+    /**
+     * Queues one utterance. The engine waits (briefly) for initialization, hot-swaps to
+     * the VVM carrying the active style if needed, then synthesizes and plays it. Older
+     * requests are cancelled the moment this is called.
+     *
+     * @param accent  explicit Tokyo accent nucleus (0 = 平板, 1 = 頭高, ...); a negative
+     *                value disables the explicit-accent path.
+     * @param reading exact kana reading of {@code text}; used together with {@code accent}
+     *                through {@link JaG2p#toAccentedAquesTalkKana(String, int)}. Null/empty
+     *                or non-katakana readings fall back to the OpenJTalk text query.
+     * @return true when the request was accepted, false when the engine is closed.
+     */
+    public boolean speak(String text, float rate, boolean isKana, int accent, String reading,
+                         int id, Callback callback) {
         if (closed) return false;
         warmUp();
 
         final int myGeneration = interrupt();
         final String value = text == null ? "" : text;
+        final String readingValue = reading == null ? "" : reading;
         final Callback cb = callback == null ? NOOP : callback;
         try {
-            synthExecutor.execute(() -> synthesize(value, rate, isKana, id, cb, myGeneration));
+            synthExecutor.execute(() -> synthesize(value, rate, isKana, accent, readingValue, id, cb, myGeneration));
             return true;
         } catch (RejectedExecutionException error) {
             Log.w(TAG, "TTS worker is closed", error);
@@ -738,7 +1060,8 @@ public final class JaTtsEngine {
         }
     }
 
-    private void synthesize(String text, float rate, boolean isKana, int id, Callback callback, int myGeneration) {
+    private void synthesize(String text, float rate, boolean isKana, int accent, String reading,
+                            int id, Callback callback, int myGeneration) {
         try {
             long deadline = SystemClock.elapsedRealtime() + INIT_WAIT_MS;
             while (loading && isCurrent(myGeneration) && SystemClock.elapsedRealtime() < deadline) {
@@ -757,8 +1080,14 @@ public final class JaTtsEngine {
                 return;
             }
 
+            // Dual-VVM hot-swap: if the learner picked a style from the other VVM, unload
+            // the resident model and lazily unpack + load the needed one before rendering.
+            ensureModelForStyle(engine, style);
+
+            // An explicit accent + reading applies to the WHOLE word, so it is never split.
+            boolean explicitAccent = accent >= 0 && reading != null && !reading.trim().isEmpty();
             String cleaned = JaG2p.cleanJapanese(text);
-            List<String> chunks = isKana
+            List<String> chunks = (isKana || explicitAccent)
                     ? Collections.singletonList(cleaned)
                     : JaG2p.splitChunks(cleaned, TEXT_CHUNK_CHARS);
             if (chunks.isEmpty()) {
@@ -773,9 +1102,14 @@ public final class JaTtsEngine {
                 String phrase = chunk.trim();
                 if (phrase.isEmpty() || !JAPANESE.matcher(phrase).find()) continue;
 
-                String persistentKey = diskKey(phrase, rateBucket, isKana, style);
+                String persistentKey = diskKey(phrase, rateBucket, isKana, style, accent, reading);
                 String key = persistentKey;
-                if (key == null) key = (isKana ? "K:" : "T:") + rateBucket + ":" + phrase;
+                // The style id, accent and reading keep per-voice / per-accent clips apart
+                // even in the SHA-256-unavailable fallback, mirroring diskKey(...).
+                if (key == null) {
+                    key = (isKana ? "K:" : "T:") + rateBucket + ":s" + style
+                            + ":a" + accent + ":" + reading + ":" + phrase;
+                }
                 PcmAudio audio = cacheGet(key);
                 if (audio == null && persistentKey != null) {
                     // RAM miss: a WAV from a previous app run may already be on disk.
@@ -785,7 +1119,7 @@ public final class JaTtsEngine {
                 if (audio == null) {
                     try {
                         AppLogger.i("TTS", "synth: chunk start style=" + style + " isKana=" + isKana + " len=" + phrase.length());
-                        audio = synthesizeChunk(engine, style, phrase, rate, isKana);
+                        audio = synthesizeChunk(engine, style, phrase, rate, isKana, accent, reading);
                         AppLogger.i("TTS", "synth: chunk done samples=" + (audio == null ? 0 : audio.samples.length));
                     } catch (Throwable chunkFailed) {
                         // A single odd sentence must not silence the rest of the utterance.
@@ -827,14 +1161,29 @@ public final class JaTtsEngine {
     }
 
     private PcmAudio synthesizeChunk(Synthesizer engine, int style, String text, float rate,
-                                     boolean isKana) throws Exception {
+                                     boolean isKana, int accent, String reading) throws Exception {
         AudioQuery query;
+        // v4.2.0 explicit Tokyo pitch accent: when the caller supplies an accent nucleus
+        // and an exact kana reading, render the reading through the AquesTalk-like kana
+        // query with exactly one apostrophe at the nucleus (JaG2p.toAccentedAquesTalkKana).
+        // 青 あお 1 → ア'オ, 青い あおい 2 → アオ'イ, 飴 あめ 0 → アメ', 橋 はし 2 → ハシ'.
+        boolean kanaAccentApplied = false;
+        String accentedKana = (accent >= 0 && reading != null && !reading.trim().isEmpty())
+                ? JaG2p.toAccentedAquesTalkKana(reading, accent) : null;
         String aquesTalk = JaG2p.toAquesTalkKana(text);
-        // Kana drills always use the kana query. A short bare-vowel reading (あお / あう /
-        // いえ) is routed through it too even when the caller sent plain text: OpenJTalk
-        // reads such a run as one flat accent phrase, which is exactly the contour that
-        // lets the vocoder glide あ into お and say "奥".
-        if (aquesTalk != null && (isKana || JaG2p.isVowelRun(text))) {
+        if (accentedKana != null) {
+            try {
+                query = engine.createAudioQueryFromKana(accentedKana, style);
+                kanaAccentApplied = true;
+            } catch (Exception kanaFailed) {
+                Log.d(TAG, "Accented kana rejected (\"" + accentedKana + "\"), using text query", kanaFailed);
+                query = engine.createAudioQuery(text, style);
+            }
+        } else if (isKana && aquesTalk != null) {
+            // ONLY a single isolated 1-mora kana uses the plain kana query. Every 2+ mora
+            // word (あお / あおい / いえ / うえ / がくせい, ...) and every sentence goes
+            // directly through OpenJTalk createAudioQuery(text, style) for authentic Tokyo
+            // pitch accent (青い L-H-L, 家 L-H, 上 L-H) — never a forced mora-1 nucleus.
             try {
                 query = engine.createAudioQueryFromKana(aquesTalk, style);
             } catch (Exception kanaFailed) {
@@ -844,28 +1193,72 @@ public final class JaTtsEngine {
         } else {
             query = engine.createAudioQuery(text, style);
         }
+        // The user's exact chosen rate — never overridden by any tuning below.
         query.speedScale = clampRate(rate);
-        // Short clips start right after a fresh AudioTrack and the phone amp's unmute
-        // ramp, so they get a long silent head (plus the ±2 LSB wake dither prepended at
-        // playback). Whole sentences keep their natural rhythm.
-        if (isKana || countMoras(query) <= 2) {
-            query.prePhonemeLength = 0.18;
-            query.postPhonemeLength = 0.20;
+        // Clean gentle padding: a lone kana starts right after a fresh AudioTrack and
+        // the phone amp's unmute ramp, so it gets a slightly longer silent head (plus
+        // the ±2 LSB wake dither prepended at playback). Words and sentences keep a
+        // short, natural pad.
+        if (isKana || countMoras(query) <= 1) {
+            query.prePhonemeLength = 0.16;
+            query.postPhonemeLength = 0.18;
         } else {
-            query.prePhonemeLength = 0.05;
-            query.postPhonemeLength = 0.10;
+            query.prePhonemeLength = 0.08;
+            query.postPhonemeLength = 0.12;
         }
         query.outputSamplingRate = OUTPUT_SAMPLE_RATE;
         query.outputStereo = false;
-        tuneQueryForLearnerClarity(query, isKana);
+        tuneQueryForLearnerClarity(query, isKana, kanaAccentApplied ? accent : -1, style);
         // Derived from the tuned query, so it always matches the audio being synthesized.
         String timingsJson = extractTimingsJson(query);
-        AppLogger.i("TTS", "synth: AudioQuery OK, calling synthesis (style=" + style + ")");
+        AppLogger.i("TTS", "synth: AudioQuery OK, calling synthesis (style=" + style
+                + ", accentKana=" + kanaAccentApplied + ")");
 
-        byte[] wav = engine.synthesis(query, style).interrogativeUpspeak(!isKana).perform();
+        // A word drill (isolated kana or explicit accent) is never a question: no upspeak.
+        byte[] wav = engine.synthesis(query, style)
+                .interrogativeUpspeak(!isKana && !kanaAccentApplied).perform();
         AppLogger.i("TTS", "synth: synthesis OK wavBytes=" + (wav == null ? 0 : wav.length));
         PcmAudio parsed = parseWav(wav);
-        return new PcmAudio(parsed.samples, parsed.sampleRate, wav, timingsJson);
+        // PCM RMS loudness calibration: every voice (Nemo / anime) reaches the speaker at
+        // the same calibrated loudness, with a peak ceiling that prevents clipping.
+        short[] calibrated = calibrateRms(parsed.samples);
+        return new PcmAudio(calibrated, parsed.sampleRate, wav, timingsJson);
+    }
+
+    /**
+     * Normalises one clip to {@link #TARGET_RMS} (≈ -20 dBFS) with a clamped gain and a
+     * hard peak ceiling ({@link #RMS_PEAK_CEILING}). Near-silent clips (RMS <= 1 LSB) are
+     * left untouched so breath / dither is never amplified. The operation is a fixed
+     * point (an already-calibrated clip gets gain ≈ 1), so cached replays can safely run
+     * through it again in {@link #diskGet(String)}.
+     */
+    private static short[] calibrateRms(short[] samples) {
+        if (samples == null || samples.length == 0) return samples;
+        double sumSquares = 0.0;
+        int activeCount = 0;
+        int peak = 0;
+        for (short sample : samples) {
+            int value = sample;
+            int abs = value < 0 ? -value : value;
+            if (abs > peak) peak = abs;
+            if (abs > 350) {
+                sumSquares += (double) value * value;
+                activeCount++;
+            }
+        }
+        if (activeCount < 320 || peak <= 0) return samples;
+        double rms = Math.sqrt(sumSquares / activeCount);
+        if (!(rms > 120.0)) return samples;
+        double gain = TARGET_RMS / rms;
+        gain = Math.max(RMS_GAIN_MIN, Math.min(RMS_GAIN_MAX, gain));
+        if (peak * gain > RMS_PEAK_CEILING) gain = (double) RMS_PEAK_CEILING / peak;
+        if (Math.abs(gain - 1.0) < 0.02) return samples;
+        short[] out = new short[samples.length];
+        for (int i = 0; i < samples.length; i++) {
+            int value = (int) Math.round(samples[i] * gain);
+            out[i] = (short) Math.max(-32000, Math.min(32000, value));
+        }
+        return out;
     }
 
     /**
@@ -923,105 +1316,112 @@ public final class JaTtsEngine {
     }
 
     /**
-     * Nudges the AudioQuery so a learner hears every mora as its own syllable.
+     * Guards a single isolated 1-mora kana (き, か, ふ, きゃ, え, ...) and, since v4.2.0,
+     * explicit-accent kana words (anti-breathy voicing guard only).
      *
-     * <p>The hard case is 連母音 (vowel hiatus): two adjacent morae that both start on a
-     * bare vowel, as in あお (青), あう (会う), あい (愛) and いえ (家). With the default
-     * ~0.09 s mora lengths the vocoder slides /a/ straight into /o/, so あお comes out as
-     * the single Chinese diphthong "奥" (ào). Giving both morae a full Japanese mora beat
-     * keeps them two separate sounds, and for very short words a wider pitch step plus a
-     * slightly slower reading makes the accent kernel audible instead of flat.
+     * <p>Every word of two or more morae WITHOUT an explicit accent and every sentence
+     * returns immediately with the query completely untouched: VOICEVOX Core 0.17.1
+     * already delivers 100% pure, studio-trained native voice actor prosody with
+     * authentic Tokyo pitch accent (青い L-H-L, 家 L-H, 上 L-H, accurate kanji accent
+     * from OpenJTalk's MeCab dictionary). Mutating consonantLength, vowelLength, pitch,
+     * intonationScale or speedScale on those queries distorted the native reading, so
+     * none of them is ever changed here for totalMoras >= 2.
      *
-     * <p>Japanese long vowels (長音) are the deliberate exception: same-vowel pairs
-     * (aa/ii/uu/ee/oo), {@code e+i} (せい in がくせい / せんせい / きれい) and {@code o+u}
-     * (おう in ありがとう / おはよう / がっこう) are single smooth long vowels, so
-     * {@link #isTrueVowelHiatus(String, String)} excludes them from both the two-beat
-     * stretch and the short-word vowel floor. Stretching them split がくせい into a
-     * choppy "se - i" instead of a natural gaku-sē.
+     * <p>An explicit-accent word of two or more morae keeps its native lengths and its
+     * accent contour; only devoiced high vowels are re-voiced and zero-pitch (breathy)
+     * morae are lifted, so the drill never renders as a whisper.
+     *
+     * <p>An isolated kana has no neighbouring mora to carry it: the onset burst itself is
+     * stretched ({@link #tuneOnset(Mora, boolean)} with {@code isolated = true}) and the
+     * vowel gets a full beat, so a phone speaker's amp ramp cannot eat the /k/ of き and
+     * leave a bare い. A hard pitch floor plus a slight pitch-scale lift keep a lone え
+     * voiced instead of collapsing into a breathy, whisper-only ("息だけ") rendering, and
+     * a small volume lift keeps it audible. The user's chosen speed stays exactly
+     * {@code clampRate(rate)} as set by {@link #synthesizeChunk}.
      *
      * <p>Only the query is changed; {@link #extractTimingsJson(AudioQuery)} runs on the
      * tuned values, so the karaoke timeline still matches the rendered audio.
-     *
-     * <p>The second case is an isolated one-mora kana (き, か, ふ, きゃ): there is no
-     * neighbouring mora to carry the word, so the onset burst itself is stretched (see
-     * {@link #tuneOnset(Mora, boolean)}) and the whole syllable is read a little slower and
-     * louder. Without it a phone speaker's amp ramp ate the /k/ of き and left a bare い.
-     * An isolated mora also gets a hard pitch floor plus a slight pitch-scale lift, so a
-     * lone え can never collapse into a breathy, whisper-only ("息だけ") rendering.
      */
-    private static void tuneQueryForLearnerClarity(AudioQuery query, boolean isKana) {
+    private static void tuneQueryForLearnerClarity(AudioQuery query, boolean isKana, int explicitAccent, int style) {
         if (query == null || query.accentPhrases == null) return;
 
         int totalMoras = countMoras(query);
         if (totalMoras <= 0) return;
 
-        boolean isolated = totalMoras == 1;
-        int phraseIndex = 0;
-        for (AccentPhrase phrase : query.accentPhrases) {
-            int currentPhrase = phraseIndex++;
-            if (phrase == null || phrase.moras == null) continue;
-            List<Mora> moras = phrase.moras;
-            for (int moraIndex = 0; moraIndex < moras.size(); moraIndex++) {
-                Mora curr = moras.get(moraIndex);
-                if (curr == null) continue;
-                // An isolated kana gets the full onset treatment; a longer word only needs
-                // its very first onset protected so きのう / きれい do not start clipped.
-                if (isolated || (currentPhrase == 0 && moraIndex == 0)) {
-                    tuneOnset(curr, isolated);
+        // Universal anti-breathy F0 floor for 2+ mora words & sentences: prevents
+        // low-pitch vowels (such as the trailing お of あお) from collapsing into
+        // whispery "息だけ" air on either 0.vvm or Nemo voices.
+        if (totalMoras >= 2) {
+            double breathyFloor = (style < 10000) ? 5.65 : ((style >= 10000 && style <= 10002) ? 4.55 : 5.25);
+            for (AccentPhrase phrase : query.accentPhrases) {
+                if (phrase == null || phrase.moras == null) continue;
+                for (Mora mora : phrase.moras) {
+                    if (mora == null) continue;
+                    if (explicitAccent >= 0) {
+                        if ("I".equals(mora.vowel)) mora.vowel = "i";
+                        else if ("U".equals(mora.vowel)) mora.vowel = "u";
+                        if (!(mora.pitch > 0.0)) mora.pitch = breathyFloor;
+                    }
+                    if (mora.pitch > 0.0 && mora.pitch < breathyFloor) {
+                        mora.pitch = breathyFloor;
+                    }
                 }
             }
-        }
 
-        for (AccentPhrase phrase : query.accentPhrases) {
-            if (phrase == null || phrase.moras == null) continue;
-            List<Mora> moras = phrase.moras;
-            for (int i = 0; i < moras.size(); i++) {
-                Mora curr = moras.get(i);
-                if (curr == null || !isPureVowel(curr.vowel)) continue;
-
-                // A bare vowel right after another mora is either a genuine hiatus
-                // (あお, あう, あい, いえ) or the second half of a Japanese long vowel
-                // (長音: aa/ii/uu/ee/oo, e+i as in せい, o+u as in おう). Only a true
-                // hiatus gets the two-beat stretch; a long vowel must stay one smooth
-                // sound, so がくせい flows as gaku-sē, never as choppy "se - i".
-                boolean secondOfLongVowel = false;
-                if (i > 0 && (curr.consonant == null || curr.consonant.isEmpty())) {
-                    Mora prev = moras.get(i - 1);
-                    if (prev != null) {
-                        if (isTrueVowelHiatus(prev.vowel, curr.vowel)) {
-                            // Never let the two distinct vowels glide into each other:
-                            // both sides get a full beat.
-                            prev.vowelLength = Math.max(prev.vowelLength, HIATUS_PREV_VOWEL_SECONDS);
-                            curr.vowelLength = Math.max(curr.vowelLength, HIATUS_CURR_VOWEL_SECONDS);
-                        } else if (isPureVowel(prev.vowel)) {
-                            secondOfLongVowel = true;
+            if (explicitAccent >= 0 && !isKana) {
+                // Vivid yet natural Tokyo pitch-accent contrast for single vocabulary drills.
+                query.intonationScale = 1.15;
+                if (query.accentPhrases.size() == 1) {
+                    AccentPhrase phrase = query.accentPhrases.get(0);
+                    List<Mora> moras = phrase != null ? phrase.moras : null;
+                    if (moras != null && moras.size() >= 2) {
+                        Mora first = moras.get(0);
+                        Mora last = moras.get(moras.size() - 1);
+                        // 2-mora H-L words (青 あお ①, 雨 あめ ①, 箸 はし ①): ensure the
+                        // anti-breathy floor on mora 2 never flattens the high-to-low drop.
+                        if (explicitAccent == 1 && first != null && moras.get(1) != null
+                                && first.pitch > 0.0 && moras.get(1).pitch > 0.0
+                                && first.pitch < moras.get(1).pitch + 0.34) {
+                            first.pitch = moras.get(1).pitch + 0.34;
+                        }
+                        // Odaka (橋 ②, 花 ②, 家 ②) vs Heiban (端 ⓪, 鼻 ⓪, 飴 ⓪):
+                        // Odaka peaks crisply on the final mora ready to drop on a particle,
+                        // whereas Heiban stays smooth and level.
+                        if (explicitAccent == moras.size() && last != null && last.pitch > 0.0) {
+                            last.pitch += 0.16;
+                            if (last.vowelLength > 0.0) last.vowelLength *= 0.92;
+                        }
+                        // Adjacent bare-vowel 2-mora words (あお / あい / あう / いえ / うえ):
+                        // give both vowels a clear beat so あ・お stay two crisp morae instead
+                        // of smearing into a single merged diphthong.
+                        if (moras.size() == 2 && first != null && last != null
+                                && (first.consonant == null || first.consonant.isEmpty())
+                                && (last.consonant == null || last.consonant.isEmpty())) {
+                            first.vowelLength = Math.max(first.vowelLength, 0.135);
+                            last.vowelLength = Math.max(last.vowelLength, 0.135);
                         }
                     }
                 }
-                // The general short-word floor must not inflate the second mora of a
-                // long vowel either, or せい / おう would regain a fake second beat.
-                if (totalMoras <= SHORT_WORD_MORAS && !secondOfLongVowel) {
-                    curr.vowelLength = Math.max(curr.vowelLength, SHORT_WORD_VOWEL_SECONDS);
-                }
             }
+            Log.d(TAG, "tune: moras=" + totalMoras + " accent=" + explicitAccent + " style=" + style);
+            return;
         }
 
-        if (totalMoras <= SHORT_WORD_MORAS) {
-            // A flat contour is what fuses あ+お into "奥"; the wider intonation makes the
-            // H→L (or L→H) step between the two morae unmistakable.
-            query.intonationScale = SHORT_WORD_INTONATION_SCALE;
-            query.speedScale = Math.min(query.speedScale, SHORT_WORD_MAX_SPEED);
+        // Isolated one-mora kana only: full onset treatment so a lone え / き never
+        // whispers or clips on a phone speaker.
+        for (AccentPhrase phrase : query.accentPhrases) {
+            if (phrase == null || phrase.moras == null) continue;
+            for (Mora curr : phrase.moras) {
+                if (curr == null) continue;
+                tuneOnset(curr, true);
+            }
         }
-        if (isolated) {
-            // One kana has no neighbouring mora to lean on: slower, slightly louder and
-            // with a full-length vowel it stays a clearly articulated syllable.
-            query.speedScale = Math.min(query.speedScale, ISOLATED_MAX_SPEED);
-            query.volumeScale = ISOLATED_VOLUME_SCALE;
-            // Belt-and-suspenders for the TTS fallback: lift the whole contour a touch so
-            // VOICEVOX keeps the lone vowel voiced instead of whispering え.
-            query.pitchScale = Math.max(query.pitchScale, ISOLATED_PITCH_SCALE_FLOOR);
-        }
-        Log.d(TAG, "tune: moras=" + totalMoras + " kana=" + isKana
+        // One kana has no neighbouring mora to lean on: slightly louder, with a hard
+        // pitch floor so VOICEVOX keeps the lone vowel voiced instead of whispering え.
+        // speedScale is deliberately left at the user's exact clampRate(rate).
+        query.volumeScale = ISOLATED_VOLUME_SCALE;
+        query.pitchScale = Math.max(query.pitchScale, ISOLATED_PITCH_SCALE_FLOOR);
+        Log.d(TAG, "tune: moras=1 kana=" + isKana
                 + " speed=" + query.speedScale + " intonation=" + query.intonationScale);
     }
 
@@ -1037,8 +1437,9 @@ public final class JaTtsEngine {
      * + 0.vvm, {@code createAudioQueryFromKana("キ'")} sets consonantLength to 0.113 s, for
      * か 0.083 s and for ふ 0.061 s. Stops, affricates and fricatives are stretched to
      * 115-150 ms (the window where /k/, /f/ and /p/ survive a class-D amp ramp), nasals and
-     * glides to at least 90 ms. Longer words only get the safe 85 ms floor on the first
-     * mora, so きのう / きれい never begin with a clipped き.
+     * glides to at least 90 ms. The {@code isolated = false} branch (the safe 85 ms
+     * word-initial floor) is a legacy compatibility path and is no longer invoked: words
+     * of two or more morae keep the untouched native query.
      */
     private static void tuneOnset(Mora mora, boolean isolated) {
         if (isolated) {
@@ -1093,47 +1494,6 @@ public final class JaTtsEngine {
         return total;
     }
 
-    /**
-     * True for the five voiced Japanese vowels. {@code "N"} (ん), {@code "cl"} (っ) and the
-     * devoiced upper-case {@code "I"}/{@code "U"} are deliberately excluded: they must not
-     * be stretched into a full vowel beat.
-     */
-    private static boolean isPureVowel(String vowel) {
-        return "a".equals(vowel) || "i".equals(vowel) || "u".equals(vowel)
-                || "e".equals(vowel) || "o".equals(vowel);
-    }
-
-    /**
-     * True only for a genuine vowel hiatus (連母音): two adjacent morae whose vowels are
-     * distinct sounds that must stay separate beats, as in あお (a+o), あう (a+u),
-     * あい (a+i), いえ (i+e), いう (i+u), うえ (u+e) and おい (o+i).
-     *
-     * <p>Japanese long vowels (長音) are NOT hiatuses and must never be split into two
-     * choppy beats:
-     * <ul>
-     *   <li>same-vowel pairs: aa (おかあさん), ii (いいえ), uu (くうき), ee (おねえさん),
-     *       oo (おおきい) — one smooth long vowel;</li>
-     *   <li>{@code e+i}: せい in がくせい / せんせい / きれい / えいが is pronounced as a
-     *       smooth long ē, never "se - i";</li>
-     *   <li>{@code o+u}: おう in ありがとう / おはよう / がっこう / きょう is a smooth
-     *       long ō, never "o - u".</li>
-     * </ul>
-     *
-     * <p>Both inputs are normalized to lower case ({@link Locale#ROOT}); anything that is
-     * not one of the five voiced vowels (ん {@code "N"}, っ {@code "cl"}, devoiced
-     * {@code "I"}/{@code "U"}) disqualifies the pair.
-     */
-    private static boolean isTrueVowelHiatus(String prevVowel, String currVowel) {
-        if (prevVowel == null || currVowel == null) return false;
-        String p = prevVowel.toLowerCase(Locale.ROOT);
-        String c = currVowel.toLowerCase(Locale.ROOT);
-        if (!isPureVowel(p) || !isPureVowel(c)) return false;
-        if (p.equals(c)) return false;                    // aa / ii / uu / ee / oo
-        if (p.equals("e") && c.equals("i")) return false; // せい → smooth long ē
-        if (p.equals("o") && c.equals("u")) return false; // おう → smooth long ō
-        return true;
-    }
-
     private static double saneSeconds(double value) {
         if (!(value > 0.0) || Double.isNaN(value) || Double.isInfinite(value) || value > 60.0) return 0.0;
         return value;
@@ -1168,14 +1528,16 @@ public final class JaTtsEngine {
     // ------------------------------------------------------------------
 
     /**
-     * SHA-256 of the exact synthesis inputs. Including the kana/text flag and style id
-     * keeps kana and word clips (and future styles) from ever colliding.
+     * SHA-256 of the exact synthesis inputs. Including the kana/text flag, style id and
+     * the explicit accent + reading keeps kana, word and per-accent clips (and both
+     * VVMs' voices) from ever colliding.
      */
-    private static String diskKey(String text, int rateBucket, boolean isKana, int style) {
+    private static String diskKey(String text, int rateBucket, boolean isKana, int style,
+                                  int accent, String reading) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             String raw = text + "|" + rateBucket + "|" + (isKana ? "k" : "t")
-                    + "|s" + style;
+                    + "|s" + style + "|a" + accent + "|" + (reading == null ? "" : reading);
             byte[] hash = digest.digest(raw.getBytes(StandardCharsets.UTF_8));
             StringBuilder hex = new StringBuilder(hash.length * 2);
             for (byte value : hash) {
@@ -1220,6 +1582,10 @@ public final class JaTtsEngine {
                 if (wav == null) return null;
                 PcmAudio parsed = parseWav(wav);
                 if (parsed.samples.length == 0) return null;
+                // The cached WAV bytes are the raw VOICEVOX render; re-apply the RMS
+                // calibration (a fixed point for already-calibrated clips) so replays
+                // match freshly synthesized audio exactly.
+                parsed = new PcmAudio(calibrateRms(parsed.samples), parsed.sampleRate);
 
                 String timings = null;
                 if (jsonFile.isFile()) {

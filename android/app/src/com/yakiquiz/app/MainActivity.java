@@ -401,9 +401,29 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void speakJa(String text, float rate, boolean isKana, String id) {
+            speakJaInternal(text, rate, isKana, id, -1, "");
+        }
+
+        /**
+         * Explicit Tokyo pitch-accent synthesis (v4.2.0). {@code accent} is the dictionary
+         * accent nucleus of the word (0 = 平板, 1 = 頭高, 2..n-1 = 中高, n = 尾高) and
+         * {@code reading} is its exact kana reading. The engine renders the reading through
+         * VOICEVOX's AquesTalk-like kana query with the nucleus placed by
+         * {@link JaG2p#toAccentedAquesTalkKana(String, int)} (青 あお 1 → ア'オ,
+         * 青い あおい 2 → アオ'イ, 飴 あめ 0 → アメ', 橋 はし 2 → ハシ'). A negative
+         * accent or an unusable reading falls back to the normal OpenJTalk text path.
+         */
+        @JavascriptInterface
+        public void speakJaWithAccent(String text, float rate, boolean isKana, String id, int accent, String reading) {
+            speakJaInternal(text, rate, isKana, id, accent, reading);
+        }
+
+        /** Shared body of {@link #speakJa} and {@link #speakJaWithAccent}. */
+        private void speakJaInternal(String text, float rate, boolean isKana, String id, int accent, String reading) {
             if (id == null) return;
             AppLogger.i("TTS", "speakJa req id=" + id + " rate=" + rate + " isKana=" + isKana
-                    + " len=" + (text == null ? 0 : text.length()) + " engineState=" + jaEngine.state());
+                    + " accent=" + accent + " len=" + (text == null ? 0 : text.length())
+                    + " engineState=" + jaEngine.state());
             String spoken = JaG2p.cleanJapanese(text);
             runOnUiThread(() -> {
                 try {
@@ -417,7 +437,7 @@ public class MainActivity extends Activity {
                         synchronized (ttsPending) {
                             ttsPending.put(token, id);
                         }
-                        if (!jaEngine.speak(spoken, rate, isKana, token, ttsCallback)) {
+                        if (!jaEngine.speak(spoken, rate, isKana, accent, reading, token, ttsCallback)) {
                             synchronized (ttsPending) {
                                 ttsPending.remove(token);
                             }
@@ -449,6 +469,25 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public String ttsCaps() { return ttsCapsJson(); }
+
+        /**
+         * Switches the offline VOICEVOX voice to a curated style from either bundled VVM:
+         * VOICEVOX Nemo n0.vvm (10005 / 10007 / 10004 / 10003 / 10008 / 10006 / 10001 /
+         * 10000 / 10002) or anime 0.vvm (2 / 8 / 10 / 0 / 3). The engine validates the id,
+         * hot-swaps the voice model (only one VVM stays in RAM), stops active playback and
+         * persists the choice; the refreshed caps (including the new voiceStyle) are pushed
+         * to the UI.
+         */
+        @JavascriptInterface
+        public boolean setVoiceStyle(int styleId) {
+            boolean ok = jaEngine.setVoiceStyle(styleId);
+            if (ok) notifyTtsCaps();
+            return ok;
+        }
+
+        /** The currently active offline voice style id (also reported as ttsCaps voiceStyle). */
+        @JavascriptInterface
+        public int getVoiceStyle() { return jaEngine.getVoiceStyle(); }
 
         @JavascriptInterface
         public void setTheme(boolean dark) {

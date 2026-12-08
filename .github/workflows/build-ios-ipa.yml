@@ -1,4 +1,4 @@
-name: Build Unsigned iOS IPA (VOICEVOX 0.vvm)
+name: Build Unsigned iOS IPA (VOICEVOX 0.vvm + n0.vvm)
 
 on:
   workflow_dispatch:
@@ -27,7 +27,7 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
 
-      - name: Download VOICEVOX Core 0.17.1 iOS Frameworks & 四国めたん Assets
+      - name: Download VOICEVOX Core 0.17.1 iOS Frameworks & Dual VVM Assets
         run: |
           set -euo pipefail
           mkdir -p Frameworks Resources/tts /tmp/vv
@@ -56,8 +56,15 @@ jobs:
             fi
           done
 
-          echo ">>> Downloading VOICEVOX 0.vvm (四国めたん)"
-          curl -fSL "https://github.com/VOICEVOX/voicevox_vvm/releases/download/0.17.1/0.vvm" -o Resources/tts/0.vvm
+          echo ">>> Downloading VOICEVOX 0.vvm (四国めたん and curated standard styles)"
+          curl -fSL --retry 4 --retry-delay 3 "https://github.com/VOICEVOX/voicevox_vvm/releases/download/0.17.1/0.vvm" -o Resources/tts/0.vvm
+
+          echo ">>> Downloading VOICEVOX Nemo n0.vvm (dual-VVM hot-swap)"
+          curl -fSL --retry 4 --retry-delay 3 "https://github.com/VOICEVOX/voicevox_vvm/releases/download/0.17.0/n0.vvm" -o Resources/tts/n0.vvm
+
+          test -s Resources/tts/0.vvm
+          test -s Resources/tts/n0.vvm
+          ls -lh Resources/tts/0.vvm Resources/tts/n0.vvm
 
           echo ">>> Downloading OpenJTalk UTF-8 1.11 dictionary"
           curl -fSL --retry 4 --retry-delay 3 -A "curl/8.0" "https://sourceforge.net/projects/open-jtalk/files/Dictionary/open_jtalk_dic-1.11/open_jtalk_dic_utf_8-1.11.tar.gz/download" -o /tmp/vv/dic.tar.gz
@@ -77,6 +84,8 @@ jobs:
             -sdk iphoneos \
             -arch arm64 \
             -derivedDataPath build \
+            MARKETING_VERSION=4.2.0 \
+            CURRENT_PROJECT_VERSION=36 \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
@@ -89,18 +98,20 @@ jobs:
           test -d "$APP_PATH"
           test -f "$APP_PATH/YakiQuiz"
           test -d "$APP_PATH/LaunchScreen.storyboardc"
+          test -s "$APP_PATH/tts/0.vvm"
+          test -s "$APP_PATH/tts/n0.vvm"
           plutil -p "$APP_PATH/Info.plist" | grep -q 'UILaunchStoryboardName.*LaunchScreen'
           plutil -p "$APP_PATH/Info.plist" | grep -q 'UIApplicationSceneManifest'
 
-          rm -rf Payload YakiQuiz-iOS-4.0.3.ipa
+          rm -rf Payload YakiQuiz-iOS-4.2.0.ipa
           mkdir -p Payload
           cp -R "$APP_PATH" Payload/YakiQuiz.app
-          zip -qry YakiQuiz-iOS-4.0.3.ipa Payload
-          ls -lh YakiQuiz-iOS-4.0.3.ipa
+          zip -qry YakiQuiz-iOS-4.2.0.ipa Payload
+          ls -lh YakiQuiz-iOS-4.2.0.ipa
 
       - name: Upload Unsigned IPA Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: YakiQuiz-iOS-4.0.3-unsigned-ipa
-          path: ios/YakiQuiz-iOS-4.0.3.ipa
+          name: YakiQuiz-iOS-4.2.0-unsigned-ipa
+          path: ios/YakiQuiz-iOS-4.2.0.ipa
           retention-days: 30

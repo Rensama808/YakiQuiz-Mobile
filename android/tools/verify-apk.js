@@ -4,7 +4,7 @@ const path = require('path');
 const zlib = require('zlib');
 const { execFileSync } = require('child_process');
 
-const APK = process.argv[2] || path.join(__dirname, '..', 'dist', 'YakiQuiz-Android-3.0.8.apk');
+const APK = process.argv[2] || path.join(__dirname, '..', 'dist', 'YakiQuiz-Android-4.2.0.apk');
 const AAPT = 'C:\\Users\\Ren\\YakiBuild\\tools\\buildtools_raw\\android-14\\aapt.exe';
 const ASSETS_DIR = path.join(__dirname, '..', 'app', 'assets');
 const JNI_DIR = path.join(__dirname, '..', 'app', 'jniLibs');
@@ -90,8 +90,9 @@ function unpack(name) {
   return data;
 }
 
-console.log('\n[4] VOICEVOX Core 0.17.1 + 0.vvm (四国めたん / ずんだもん / 春日部つむぎ / 雨晴はう)');
+console.log('\n[4] VOICEVOX Core 0.17.1 + Dual-VVM (n0.vvm Nemo 女声1-6 / 男声1-3 + 0.vvm 四国めたん / ずんだもん / 春日部つむぎ / 雨晴はう)');
 const bigAssets = [
+  { apk: 'assets/tts/n0.vvm', src: path.join(ASSETS_DIR, 'tts', 'n0.vvm'), min: 65 * 1024 * 1024 },
   { apk: 'assets/tts/0.vvm', src: path.join(ASSETS_DIR, 'tts', '0.vvm'), min: 50 * 1024 * 1024 },
   { apk: 'assets/tts/open_jtalk_dic.zip', src: path.join(ASSETS_DIR, 'tts', 'open_jtalk_dic.zip'), min: 15 * 1024 * 1024 }
 ];
@@ -112,8 +113,8 @@ if (dict && dict[0] === 0x50 && dict[1] === 0x4b) ok('open_jtalk_dic.zip is a va
 else bad('open_jtalk_dic.zip is not a ZIP archive');
 
 // A .vvm is itself a ZIP holding manifest.json + metas.json + vv-bin models. Reading
-// them from inside the APK proves the bundled model really is the 0.vvm the Java code
-// asks for, in the format voicevox_core 0.17.1 understands.
+// them from inside the APK proves the bundled models really are the two VVMs the Java
+// hot-swap loader asks for, in the format voicevox_core 0.17.1 understands.
 function zipIndex(data) {
   let dir = -1;
   for (let i = data.length - 22; i >= 0; i--) {
@@ -150,47 +151,60 @@ function zipRead(data, index, name) {
   return entry.method === 0 ? Buffer.from(packed) : zlib.inflateRawSync(packed);
 }
 
-const vvm = entries['assets/tts/0.vvm'] ? unpack('assets/tts/0.vvm') : null;
-const vvmIndex = vvm ? zipIndex(vvm) : null;
-if (!vvmIndex) {
-  bad('0.vvm is not a ZIP archive');
-} else {
-  ok('0.vvm is a valid ZIP archive (' + Object.keys(vvmIndex).length + ' entries)');
+// v4.2.0 Dual-VVM: BOTH models must ship in the APK. The Java loader unpacks only the
+// VVM carrying the active style (default 10005 = Nemo 女声1) and hot-swaps between them,
+// so each model's manifest + metas must map every curated style it is asked to serve.
+function verifyVvm(apkName, label, expectedStyles, primaryStyle) {
+  const vvm = entries[apkName] ? unpack(apkName) : null;
+  const vvmIndex = vvm ? zipIndex(vvm) : null;
+  if (!vvmIndex) {
+    bad(label + ' is not a ZIP archive');
+    return;
+  }
+  ok(label + ' is a valid ZIP archive (' + Object.keys(vvmIndex).length + ' entries)');
   let manifest = null;
   try {
     manifest = JSON.parse(zipRead(vvm, vvmIndex, 'manifest.json').toString('utf8'));
   } catch (err) {
-    bad('0.vvm manifest.json unreadable: ' + err.message);
+    bad(label + ' manifest.json unreadable: ' + err.message);
   }
-  if (manifest) {
-    if (manifest.vvm_format_version === 2) ok('0.vvm vvm_format_version 2 (voicevox_core 0.17.1)');
-    else bad('0.vvm vvm_format_version ' + manifest.vvm_format_version + ', expected 2');
-    const voiceIds = (manifest.streaming_talk &&
-      manifest.streaming_talk.style_id_to_inner_voice_id) || {};
-    if (voiceIds['2'] !== undefined) ok('0.vvm manifest maps style 2 (四国めたん ノーマル)');
-    else bad('0.vvm manifest has no style 2');
-    let metas = null;
-    try {
-      metas = JSON.parse(zipRead(vvm, vvmIndex, manifest.metas_filename || 'metas.json').toString('utf8'));
-    } catch (err) {
-      bad('0.vvm metas unreadable: ' + err.message);
+  if (!manifest) return;
+  if (manifest.vvm_format_version === 2) ok(label + ' vvm_format_version 2 (voicevox_core 0.17.1)');
+  else bad(label + ' vvm_format_version ' + manifest.vvm_format_version + ', expected 2');
+  const voiceIds = (manifest.streaming_talk &&
+    manifest.streaming_talk.style_id_to_inner_voice_id) || {};
+  let metas = null;
+  try {
+    metas = JSON.parse(zipRead(vvm, vvmIndex, manifest.metas_filename || 'metas.json').toString('utf8'));
+  } catch (err) {
+    bad(label + ' metas unreadable: ' + err.message);
+  }
+  const styles = [];
+  if (metas) {
+    for (const character of metas) {
+      for (const style of (character.styles || [])) styles.push({ character: character.name, style });
     }
-    if (metas) {
-      const styles = [];
-      for (const character of metas) {
-        for (const style of (character.styles || [])) styles.push({ character: character.name, style });
-      }
-      const primary = styles.find(s => s.style.id === 2);
-      if (primary) ok('metas: style 2 = ' + primary.character + ' / ' + primary.style.name +
-        ' (' + primary.style.type + ')');
-      else bad('metas: style 2 (四国めたん ノーマル) missing');
-      const fallback = styles.find(s => s.style.id === 16);
-      if (fallback) ok('metas: style 16 = ' + fallback.character + ' / ' + fallback.style.name);
-      else console.log('  note 0.vvm carries no style 16 (九州そら lives in another VVM); ' +
-        'the Java fallback stays dormant');
+  }
+  for (const id of expectedStyles) {
+    if (voiceIds[String(id)] === undefined) {
+      bad(label + ' manifest has no style ' + id);
+      continue;
+    }
+    const found = styles.find(s => s.style.id === id);
+    if (found) {
+      ok(label + ' style ' + id + ' = ' + found.character + ' / ' + found.style.name +
+        ' (' + found.style.type + ')' + (id === primaryStyle ? ' [default]' : ''));
+    } else if (metas) {
+      bad(label + ' metas missing style ' + id);
+    } else {
+      ok(label + ' manifest maps style ' + id);
     }
   }
 }
+
+verifyVvm('assets/tts/n0.vvm', 'n0.vvm',
+  [10005, 10007, 10004, 10003, 10008, 10006, 10001, 10000, 10002], 10005);
+verifyVvm('assets/tts/0.vvm', '0.vvm', [2, 8, 10, 0, 3], 2);
 
 console.log('\n[4b] native studio kana audio pack');
 const KANA_AUDIO_PREFIX = 'assets/audio/kana/';
@@ -294,7 +308,9 @@ if (dex && dex.toString('ascii', 0, 4) === 'dex\n') {
   for (const name of [
     'Lcom/yakiquiz/app/MainActivity;', 'Lcom/yakiquiz/app/JaG2p;', 'Lcom/yakiquiz/app/JaTtsEngine;',
     'Ljp/hiroshiba/voicevoxcore/blocking/Synthesizer;',
-    'Landroid/webkit/JavascriptInterface;', 'speakJa', 'stopSpeak', 'ttsCaps', 'setTheme', 'isSystemDark'
+    'Landroid/webkit/JavascriptInterface;', 'speakJa', 'speakJaWithAccent', 'stopSpeak', 'ttsCaps',
+    'setTheme', 'isSystemDark', 'setVoiceStyle', 'getVoiceStyle',
+    'toAccentedAquesTalkKana', 'countKatakanaMoras'
   ]) {
     if (dexStrings.has(name)) ok(name);
     else bad('DEX string missing: ' + name);
@@ -302,16 +318,18 @@ if (dex && dex.toString('ascii', 0, 4) === 'dex\n') {
   const deadDex = [...dexStrings].filter(s => /com\/atilika\/kuromoji|ai\/onnxruntime|ja-int8\.onnx/.test(s));
   if (!deadDex.length) ok('0 legacy Piper/Kuromoji DEX references');
   else bad('legacy DEX references: ' + deadDex.slice(0, 5).join(', '));
-  // The 0.vvm build must not carry the old Nemo asset path, or an in-place upgrade would
-  // never unpack the new model. The legacy directory names (tts_v15 / tts_wav_cache_v1 /
-  // tts_wav_cache_v2) legitimately stay in the DEX: cleanupLegacyStorage() deletes them.
-  for (const name of ['tts/0.vvm', 'tts_v16', 'tts_wav_cache_v4', 'tts_wav_cache_v3',
-    'tts_wav_cache_v2', 'tts_wav_cache_v1', 'tts_v15']) {
+  // v4.2.0 Dual-VVM: BOTH asset paths (tts/n0.vvm + tts/0.vvm) must be present so the
+  // hot-swap loader can unpack whichever VVM carries the active style. The legacy
+  // directory names (tts_v15 / tts_v16 / tts_wav_cache_v1..v6) legitimately stay in the
+  // DEX: cleanupLegacyStorage() deletes them. v7 is the live cache: it regenerates the
+  // uncalibrated v6 clips with the PCM RMS loudness calibration, keyed per voice style
+  // plus the explicit accent + reading.
+  for (const name of ['tts/n0.vvm', 'tts/0.vvm', 'tts_v17', 'tts_wav_cache_v7',
+    'tts_wav_cache_v6', 'tts_wav_cache_v5', 'tts_wav_cache_v4', 'tts_wav_cache_v3',
+    'tts_wav_cache_v2', 'tts_wav_cache_v1', 'tts_v16', 'tts_v15']) {
     if (dexStrings.has(name)) ok('DEX string ' + name);
     else bad('DEX string missing: ' + name);
   }
-  if (!dexStrings.has('tts/n0.vvm')) ok('no stale DEX string tts/n0.vvm');
-  else bad('stale DEX string still present: tts/n0.vvm');
 } else {
   bad('classes.dex missing or invalid');
 }
@@ -323,11 +341,11 @@ else bad('launchable activity not found in badging');
 if (/application-label:'YakiQuiz/.test(badging)) ok('app label present');
 else bad('application label missing');
 const versionMatch = /versionCode='(\d+)'\s+versionName='([^']+)'/.exec(badging);
-const allowedVersions = [['29', '3.0.6'], ['30', '3.0.7'], ['31', '3.0.8'], ['32', '4.0.0'], ['33', '4.0.1'], ['34', '4.0.2'], ['35', '4.0.3']];
+const allowedVersions = [['29', '3.0.6'], ['30', '3.0.7'], ['31', '3.0.8'], ['32', '4.0.0'], ['33', '4.0.1'], ['34', '4.0.2'], ['35', '4.0.3'], ['36', '4.1.0'], ['37', '4.1.1'], ['38', '4.2.0']];
 const version = versionMatch && allowedVersions.find(v =>
   v[0] === versionMatch[1] && v[1] === versionMatch[2]);
 if (version) ok('versionCode ' + version[0] + ' / versionName ' + version[1]);
-else bad('incorrect APK version (want versionCode 32 / 4.0.0)' +
+else bad('incorrect APK version (want versionCode 38 / 4.2.0)' +
   (versionMatch ? ': found ' + versionMatch[1] + ' / ' + versionMatch[2] : ''));
 if (/sdkVersion:'26'/.test(badging) && /targetSdkVersion:'34'/.test(badging)) ok('minSdk 26 / targetSdk 34');
 else bad('incorrect SDK metadata');

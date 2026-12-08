@@ -6,6 +6,7 @@
   var D = global.YQ_DATA;
   var session = null;
   var resultFilter = 'all';
+  var lastFbScrollKey = '';
 
   function ensureQuizStyles() {
     if (!global.document || typeof global.document.createElement !== 'function') return;
@@ -72,6 +73,25 @@
         '.q-audio-pill:active{background:var(--hg-volt);border-color:#141416;color:#141416;}',
         '.q-audio-pill.on{border-color:var(--hg-volt);background:var(--hg-volt-bg, rgba(212, 225, 0, 0.16));color:var(--ink);}',
         '.q-micro-audio{display:flex;justify-content:flex-end;margin-top:6px;}',
+        /* Rich 3-part feedback card: 题目译文 / 答案与错项辨析 / 考点解析.
+           Shown expanded on wrong answers, inside <details> on correct ones. */
+        '.q-fb-block{margin-top:8px;padding:8px 10px;border:1px solid var(--line);background:var(--card);}',
+        '.q-fb-block>b{display:block;margin-bottom:4px;color:var(--ink3);font-family:var(--font-display);font-size:calc(10.5px * var(--fz, 1));letter-spacing:.1em;}',
+        '.q-fb-text{color:var(--ink2);font-size:calc(12.5px * var(--fz, 1));line-height:1.7;}',
+        '.q-fb-zh .q-fb-text{color:var(--ink-explain,var(--ink2));}',
+        '.q-fb-right-pick{color:var(--ink);font-size:calc(13px * var(--fz, 1));line-height:1.65;}',
+        '.q-fb-right-pick>b{color:var(--ok,var(--green));margin-right:2px;}',
+        '.q-fb-pick-text{font-family:var(--font-jp);font-weight:800;}',
+        '.q-fb-pick-zh{color:var(--ink2);font-size:calc(12px * var(--fz, 1));}',
+        '.q-fb-wrong-pick{margin-top:6px;padding-top:6px;border-top:1px dashed var(--line);color:var(--ink2);font-size:calc(12.5px * var(--fz, 1));line-height:1.65;}',
+        '.q-fb-wrong-pick>b{color:var(--bad,var(--red));}',
+        '.q-fb-sentence{display:flex;align-items:flex-start;gap:8px;margin-top:7px;padding:7px 9px;border:1px solid var(--line);background:var(--surface-2);}',
+        '.q-fb-sentence-text{flex:1;min-width:0;font-family:var(--font-jp);font-size:calc(13.5px * var(--fz, 1));line-height:1.7;}',
+        '.q-fb-sentence .mini-speak{flex:none;margin-top:2px;}',
+        '.q-fb-rule .q-fb-text{white-space:pre-wrap;color:var(--ink-explain,var(--ink2));line-height:1.75;}',
+        '.q-fb-zh-line{margin-top:6px;padding:6px 8px;border-left:2px solid var(--hg-volt);background:var(--card);color:var(--ink2);font-size:calc(12px * var(--fz, 1));line-height:1.6;}',
+        '.q-fb-zh-line b{margin-right:6px;color:var(--ink);font-family:var(--font-display);font-size:calc(10.5px * var(--fz, 1));letter-spacing:.1em;}',
+        '.review-card .q-fb-block{margin-top:9px;}',
         '.q-speak-row{display:flex;align-items:stretch;gap:6px;margin-top:10px;flex-wrap:wrap;}',
         '.q-speak-row .speak-line{flex:1;min-width:0;margin-top:0;}',
         '.q-speak-row .q-audio-pills{align-self:center;}',
@@ -86,6 +106,13 @@
         '.q-requeue-cleared{margin-top:10px;padding:10px 12px;border:1px solid var(--green-border);border-left:3px solid var(--ok,var(--green));background:var(--green-bg);color:var(--green);font-size:calc(12.5px * var(--fz, 1));font-weight:800;letter-spacing:.02em;}',
         '.q-requeue-cleared span{display:block;margin-top:3px;color:var(--ink2);font-size:calc(11px * var(--fz, 1));font-weight:600;letter-spacing:0;}',
         '.q-requeue-note{margin-top:10px;padding:10px 12px;border:1px solid var(--line);border-left:3px solid var(--gold,#8A7600);background:var(--surface-2);color:var(--ink2);font-size:calc(12px * var(--fz, 1));line-height:1.6;}',
+        /* 错题回炉 mastery gate: calm in-card banner + encouraging result retry CTA. */
+        '.q-retry-banner{flex:none;margin:0 0 10px;padding:8px 10px;border:1px solid var(--accent-2,#9EA800);border-left:3px solid var(--hg-volt);background:var(--signal-tint,#F5F8D4);color:var(--ink);font-size:calc(12.5px * var(--fz, 1));font-weight:800;letter-spacing:.02em;line-height:1.55;}',
+        '.q-result-retry{margin-top:10px;padding:10px 12px;border:1px solid var(--accent-2,#9EA800);border-left:3px solid var(--hg-volt);background:var(--signal-tint,#F5F8D4);}',
+        '.q-result-retry>b{display:block;color:var(--ink);font-family:var(--font-display);font-size:calc(12px * var(--fz, 1));letter-spacing:.08em;line-height:1.5;}',
+        '.q-result-retry>span{display:block;margin-top:3px;color:var(--ink2);font-size:calc(12px * var(--fz, 1));line-height:1.6;}',
+        '.q-retry-cta{display:block;width:100%;min-height:54px;margin-bottom:8px;background:var(--hg-volt);border:1px solid var(--hg-volt-d,#9EA800);color:var(--volt-ink,#141416);font-size:calc(15px * var(--fz, 1));font-weight:800;letter-spacing:.03em;box-shadow:0 3px 0 var(--hg-volt-d,#9EA800);}',
+        '.q-retry-cta:active{transform:translateY(2px);box-shadow:0 1px 0 var(--hg-volt-d,#9EA800);}',
         '.result-again5{width:100%;min-height:52px;margin-bottom:8px;background:var(--hg-volt);border:1px solid #141416;color:#141416;font-size:calc(14.5px * var(--fz, 1));font-weight:800;letter-spacing:.03em;box-shadow:none;}',
         '.result-again5:active{background:#141416;border-color:#141416;color:var(--hg-volt);}',
         '.result-again-space{height:72px;}',
@@ -114,7 +141,7 @@
       YQ.toast('没有找到可以练习的题目');
       return false;
     }
-    var questions = spec.questions.slice();
+    var questions = enrichQuestions(spec.questions);
     var originUnitId = spec.unitId || (spec.originSpec && spec.originSpec.unitId) || '';
     session = {
       id: nowId(),
@@ -151,7 +178,7 @@
       YQ.toast('没有可以练习的题目');
       return false;
     }
-    var questions = spec.questions.slice();
+    var questions = enrichQuestions(spec.questions);
     session = {
       id: nowId(),
       kind: 'drill',
@@ -238,6 +265,7 @@
   function grammarFor(q) {
     if (!q || !q.g) return null;
     var list = D && (D.GRAMMARS && D.GRAMMARS.length ? D.GRAMMARS : D.grammars);
+    if (!list || !list.length) list = global.YQ_GRAMMARS;
     if (list && list.length) {
       for (var i = 0; i < list.length; i++) {
         if (list[i] && String(list[i].i) === String(q.g)) return list[i];
@@ -287,11 +315,334 @@
   // 语法题的完整日语句：把题干空位替换成正确选项；排序/星号题直接朗读原句。
   function microSentence(q) {
     if (!q) return '';
-    if (q.drill) return q.speak || q.s || q.head || '';
+    // drill 的 head 可能是中文提问（课程练习），只有 speak/s 才是可朗读的日语。
+    if (q.drill) return q.speak || q.s || '';
     if (q.t === 'star') return q.s || '';
     if (!q.s) return '';
     if (q.t === 'order') return completedSentence(q) || q.s || '';
     return completedSentence(q) || q.s || '';
+  }
+
+  // ---------------- structured feedback (题目翻译 / 答案翻译 / 错项辨析 / 考点解析) ----------------
+  function firstNonEmpty() {
+    for (var i = 0; i < arguments.length; i++) {
+      var v = arguments[i];
+      if (v !== null && v !== undefined && String(v).replace(/^\s+|\s+$/g, '')) {
+        return String(v).replace(/^\s+|\s+$/g, '');
+      }
+    }
+    return '';
+  }
+
+  // 题库选项注释里的占位文案，不是真正的含义/错因。
+  function isPlaceholderNote(s) {
+    var t = String(s == null ? '' : s).replace(/^\s+|\s+$/g, '');
+    return !t || t === '正确项' || t === '正确答案' || t === '略' ||
+      t.indexOf('完整句意与解析见下方') >= 0 || t.indexOf('见下方') >= 0;
+  }
+
+  // 词库索引：按词头 / 词头+读音 / 中文意思（首个义项）查找，惰性构建并缓存。
+  var vocabIdxCache = null;
+  function vocabIndex() {
+    var list = (D && D.vocab && D.vocab.length ? D.vocab : global.YQ_VOCAB) || [];
+    if (vocabIdxCache && vocabIdxCache.len === list.length) return vocabIdxCache;
+    var byWord = {};
+    var byMeaning = {};
+    for (var i = 0; i < list.length; i++) {
+      var v = list[i];
+      if (!v || !v.w) continue;
+      var w = String(v.w);
+      if (!byWord[w]) byWord[w] = v;
+      var rk = w + '|' + String(v.r || '');
+      if (!byWord[rk]) byWord[rk] = v;
+      var m = String(v.m || '').replace(/^\s+|\s+$/g, '');
+      if (!m) continue;
+      if (!byMeaning[m]) byMeaning[m] = v;
+      var first = m.split('；')[0].split(';')[0].replace(/^\s+|\s+$/g, '');
+      if (first && !byMeaning[first]) byMeaning[first] = v;
+    }
+    vocabIdxCache = { len: list.length, byWord: byWord, byMeaning: byMeaning };
+    return vocabIdxCache;
+  }
+
+  function lookupWord(text) {
+    var t = String(text == null ? '' : text).replace(/^\s+|\s+$/g, '');
+    if (!t) return null;
+    return vocabIndex().byWord[t] || null;
+  }
+
+  // 五十音索引：假名→罗马字、罗马字→平/片假名。
+  var kanaIdxCache = null;
+  function kanaIndex() {
+    if (kanaIdxCache) return kanaIdxCache;
+    var flat = global.YQ_KANA_FLAT || {};
+    var byKana = {};
+    var byRomaji = {};
+    var types = ['hira', 'kata'];
+    for (var t = 0; t < types.length; t++) {
+      var list = flat[types[t]] || [];
+      for (var i = 0; i < list.length; i++) {
+        var k = list[i];
+        if (!k || !k.k) continue;
+        if (!byKana[k.k]) byKana[k.k] = String(k.r || '');
+        var r = String(k.r || '').toLowerCase();
+        if (!r) continue;
+        if (!byRomaji[r]) byRomaji[r] = { hira: '', kata: '' };
+        byRomaji[r][types[t]] = k.k;
+      }
+    }
+    kanaIdxCache = { byKana: byKana, byRomaji: byRomaji };
+    return kanaIdxCache;
+  }
+
+  // 把 q.e 拆成「句意」（题目中文翻译）与其余解析行（线索/规则/…）。
+  function splitExplanation(raw) {
+    var text = String(raw == null ? '' : raw).replace(/\r\n?/g, '\n').replace(/\s+$/g, '');
+    if (!text) return { zh: '', analysis: '' };
+    var zh = '';
+    var kept = [];
+    var lines = text.split('\n');
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i].replace(/^\s+|\s+$/g, '');
+      if (!line) continue;
+      var m = line.match(/^句意[：:]\s*(.*)$/);
+      if (m) {
+        if (!zh) zh = m[1].replace(/^\s+|\s+$/g, '');
+        continue;
+      }
+      kept.push(line);
+    }
+    if (!zh) {
+      var inline = text.match(/句意[：:]\s*([^\n]+)/);
+      if (inline) {
+        zh = inline[1].replace(/^\s+|\s+$/g, '');
+        for (var j = 0; j < kept.length; j++) {
+          kept[j] = kept[j].replace(/句意[：:]\s*[^\n]+/, '').replace(/^\s+|\s+$/g, '');
+        }
+        kept = kept.filter(function (s) { return !!s; });
+      }
+    }
+    return { zh: zh, analysis: kept.join('\n') };
+  }
+
+  // 语法卡的一行公式：句型｜含义｜接续。
+  function grammarFormulaLine(g) {
+    if (!g) return '';
+    var parts = [];
+    if (g.p) parts.push('句型：' + g.p);
+    if (g.m) parts.push('含义：' + g.m);
+    var u = firstSentence(g.u || '');
+    if (u) parts.push('接续：' + u);
+    return parts.join('｜');
+  }
+
+  function kanaChosenWhy(q, chosen, correct) {
+    var ki = kanaIndex();
+    var head = String(q.head || '');
+    if (ki.byRomaji[String(chosen).toLowerCase()]) {
+      var pair = ki.byRomaji[String(chosen).toLowerCase()];
+      var label = (pair.hira || '') + (pair.kata ? '／' + pair.kata : '');
+      var tail = head && ki.byKana[head] ? '，而「' + head + '」读作 ' + ki.byKana[head] : '';
+      return '「' + chosen + '」是「' + label + '」的读音' + tail + '。';
+    }
+    if (ki.byKana[chosen]) {
+      var want = ki.byKana[correct] || '';
+      return '「' + chosen + '」读作 ' + ki.byKana[chosen] +
+        (want ? '，题目要求的是 ' + want + '（' + correct + '）' : '') + '。';
+    }
+    return '「' + chosen + '」与题目要求的假名/读音不符。';
+  }
+
+  function lessonChosenWhy(q, chosen, correct) {
+    var exp = String(q.explain || '');
+    if (exp && chosen && exp.indexOf(chosen) >= 0) {
+      var segs = exp.split(/[。；;！!？?]/);
+      for (var i = 0; i < segs.length; i++) {
+        if (segs[i].indexOf(chosen) >= 0 && segs[i].replace(/^\s+|\s+$/g, '')) {
+          return segs[i].replace(/^\s+|\s+$/g, '') + '。';
+        }
+      }
+    }
+    var w = lookupWord(chosen);
+    if (w) return '「' + chosen + '」的意思是「' + clipText(w.m, 40) + '」，不符合题意。';
+    return '「' + chosen + '」不符合题意，正确答案是「' + correct + '」。';
+  }
+
+  // 动态 drill 题每个选项的中文提示（写入 o[i][1] 等价位置）。
+  function drillOptionHint(q, i) {
+    var opt = q.options && q.options[i];
+    var text = optText(opt);
+    if (!text) return '';
+    if (Array.isArray(opt) && opt[1]) return String(opt[1]);
+    var answerIdx = Array.isArray(q.answer) ? q.answer[0] : q.answer;
+    var head = String(q.head || '');
+    if (q.chineseOptions) {
+      var v = lookupWord(head);
+      var reading = String(q.reading || (v && v.r) || '');
+      if (i === answerIdx) {
+        return '「' + head + '」（' + reading + '）的正确意思';
+      }
+      var owner = vocabIndex().byMeaning[text];
+      if (owner && owner.w !== head) return '「' + owner.w + '」（' + (owner.r || '') + '）的意思';
+      return '与「' + head + '」词义不符';
+    }
+    if (q.isKana) {
+      var ki = kanaIndex();
+      var pair = ki.byRomaji[String(text).toLowerCase()];
+      if (pair) return '「' + (pair.hira || '') + (pair.kata ? '／' + pair.kata : '') + '」的读音';
+      if (ki.byKana[text]) return '读音 ' + ki.byKana[text];
+      return '';
+    }
+    var w = lookupWord(text);
+    return w ? clipText(w.m, 30) : '';
+  }
+
+  /**
+   * 统一解析任意题目（静态题库 / 动态 drill / 历史回看）的三段式反馈：
+   *   promptZh   题目中文翻译
+   *   correctText + correctZh + fullSentence  正确答案及中文意思 / 完整正确句
+   *   chosenText + chosenWhy  答错时所选错项及错因
+   *   analysis   考点解析（线索 + 规则 + 语法公式补充）
+   */
+  function parseFeedbackParts(q, ans) {
+    var out = {
+      ok: false, promptZh: '', correctText: '', correctZh: '', fullSentence: '',
+      chosenText: '', chosenWhy: '', analysis: '', gid: '', grammar: null
+    };
+    if (!q) return out;
+    out.ok = isCorrect(q, ans);
+    out.correctText = correctText(q) || '';
+    out.fullSentence = microSentence(q) || '';
+    out.gid = q.g ? String(q.g) : '';
+    out.grammar = grammarFor(q);
+
+    var split = splitExplanation(q.e || q.explain || q.note || q.n || '');
+    var promptZh = firstNonEmpty(q.promptZh, q.zh, q.translation, split.zh);
+    var correctZh = firstNonEmpty(q.answerZh, q.correctZh, q._word && q._word.m);
+    var analysis = split.analysis;
+    var answered = ans !== null && ans !== undefined;
+
+    if (q.drill) {
+      var head = String(q.head || '');
+      var reading = String(q.reading || '');
+      if (q.chineseOptions) {
+        // 单词词义选择：题目译文 = 词头（读音）＋完整中文义项。
+        var v = lookupWord(head) || q._word || null;
+        var m = v ? String(v.m || '') : '';
+        if (!reading && v) reading = String(v.r || '');
+        if (!promptZh && m) promptZh = '「' + head + '」（' + reading + '）：' + m;
+        if (!correctZh && m && m !== out.correctText) correctZh = m;
+        if (!analysis) {
+          analysis = String(q.explain || '').replace(/^\s+|\s+$/g, '') ||
+            ('「' + head + '」（' + reading + '）的意思是「' + m + '」。');
+        }
+        if (!out.ok && answered && q.options && q.options[ans] != null) {
+          out.chosenText = optText(q.options[ans]);
+          var owner = vocabIndex().byMeaning[out.chosenText];
+          out.chosenWhy = (owner && owner.w !== head)
+            ? '「' + out.chosenText + '」其实是「' + owner.w + '」（' + (owner.r || '') + '）的意思，不是「' + head + '」的意思。'
+            : '「' + out.chosenText + '」与「' + head + '」（' + reading + '）的词义不符。';
+        }
+      } else if (q.isKana) {
+        // 假名读音/字形：题目译文 = 音形对照说明。
+        if (!promptZh) promptZh = String(q.explain || '').replace(/^\s+|\s+$/g, '');
+        if (!promptZh) {
+          var ki = kanaIndex();
+          var target = String(q.speak || head);
+          if (ki.byKana[target]) promptZh = '「' + target + '」读作 ' + ki.byKana[target];
+          else if (ki.byRomaji[String(target).toLowerCase()]) {
+            var kp = ki.byRomaji[String(target).toLowerCase()];
+            promptZh = '读音 ' + target + ' 对应假名「' + (kp.hira || kp.kata || '') + '」';
+          }
+        }
+        if (!analysis) analysis = String(q.explain || promptZh || '').replace(/^\s+|\s+$/g, '');
+        if (!out.ok && answered && q.options && q.options[ans] != null) {
+          out.chosenText = optText(q.options[ans]);
+          out.chosenWhy = kanaChosenWhy(q, out.chosenText, out.correctText);
+        }
+      } else {
+        // 课程随堂练习 / 汉字词 drill：题干是中文提问时不需要翻译；
+        // 题干本身是日语词（汉字读音/词义题）时按词库合成中文译文。
+        if (!promptZh) {
+          var hw = lookupWord(head);
+          if (hw) promptZh = '「' + head + '」（' + (hw.r || reading) + '）：' + hw.m;
+        }
+        if (!analysis) analysis = String(q.explain || '').replace(/^\s+|\s+$/g, '');
+        if (!analysis) analysis = '正确答案是「' + out.correctText + '」。对照题目与选项，记住正确用法。';
+        if (!correctZh) {
+          var lw = lookupWord(out.correctText);
+          if (lw) correctZh = clipText(lw.m, 60);
+        }
+        if (!out.ok && answered && q.options && q.options[ans] != null) {
+          out.chosenText = optText(q.options[ans]);
+          out.chosenWhy = lessonChosenWhy(q, out.chosenText, out.correctText);
+        }
+      }
+    } else {
+      // 静态题库：正确项含义优先取选项自带的真实注释，其次词库 lookup。
+      if (!correctZh) {
+        var ci = Array.isArray(q.a) ? q.a[0] : q.a;
+        var copt = q.o && q.o[ci];
+        if (Array.isArray(copt) && !isPlaceholderNote(copt[1])) correctZh = String(copt[1]).replace(/^\s+|\s+$/g, '');
+      }
+      if (!correctZh) {
+        var cw = lookupWord(out.correctText);
+        if (cw) correctZh = clipText(cw.m, 60);
+      }
+      if (!out.ok && q.t !== 'order' && answered && q.o && q.o[ans]) {
+        out.chosenText = optText(q.o[ans]);
+        var reason = (Array.isArray(q.o[ans]) && q.o[ans][1]) ? String(q.o[ans][1]).replace(/^\s+|\s+$/g, '') : '';
+        if (isPlaceholderNote(reason)) reason = '';
+        if (!reason) {
+          var w = lookupWord(out.chosenText);
+          reason = w
+            ? '「' + out.chosenText + '」的意思是「' + clipText(w.m, 40) + '」，在此语境下词义/接续与句意不符。'
+            : '「' + out.chosenText + '」在此语境下词义/接续与句意不符。';
+        }
+        out.chosenWhy = reason;
+      }
+    }
+
+    // 解析太短时补充关联语法卡的一行公式（含义/接续）。
+    if (out.grammar && analysis.replace(/\s/g, '').length < 12) {
+      var gl = grammarFormulaLine(out.grammar);
+      if (gl) analysis = analysis ? analysis + '\n' + gl : gl;
+    }
+    if (!analysis) {
+      analysis = out.promptZh
+        ? '结合题目译文与选项辨析，记住「' + out.correctText + '」在此语境下的用法。'
+        : '正确答案是「' + out.correctText + '」。对照完整句子与选项辨析记忆。';
+    }
+    out.promptZh = promptZh;
+    out.correctZh = correctZh;
+    out.analysis = analysis;
+    return out;
+  }
+
+  // 进入练习引擎时统一补全动态题的 promptZh / answerZh / 选项中文提示，
+  // 浅拷贝避免污染全局题库；历史回看走 parseFeedbackParts 即时合成。
+  function enrichQuestion(q) {
+    if (!q || typeof q !== 'object') return q;
+    var copy = {};
+    for (var key in q) {
+      if (Object.prototype.hasOwnProperty.call(q, key)) copy[key] = q[key];
+    }
+    var parts = parseFeedbackParts(copy, null);
+    if (parts.promptZh && !copy.promptZh) copy.promptZh = parts.promptZh;
+    if (parts.correctZh && !copy.answerZh) copy.answerZh = parts.correctZh;
+    if (copy.drill && Array.isArray(copy.options)) {
+      copy.options = copy.options.map(function (opt, i) {
+        if (Array.isArray(opt)) return opt;
+        return [String(opt == null ? '' : opt), drillOptionHint(copy, i)];
+      });
+    }
+    return copy;
+  }
+
+  function enrichQuestions(list) {
+    var out = [];
+    for (var i = 0; i < (list || []).length; i++) out.push(enrichQuestion(list[i]));
+    return out;
   }
 
   // ---------------- rendering ----------------
@@ -428,38 +779,86 @@
       '</span>';
   }
 
+  // Block 1 — 题目译文（中文翻译，始终在可用时展示）。
+  function fbZhBlockHtml(parts) {
+    if (!parts.promptZh) return '';
+    return '<div class="q-fb-block q-fb-zh"><b>题目译文</b>' +
+      '<div class="q-fb-text">' + YQ.formatInlineQuotes(parts.promptZh) + '</div></div>';
+  }
+
+  // Block 2 — 答案与错项辨析：正确答案（含中文意思）+ 完整正确句 + 错项错因。
+  function fbDiffBlockHtml(parts, q) {
+    var right = '<div class="q-fb-right-pick"><b>正确答案</b>：<span class="q-fb-pick-text">' +
+      YQ.esc(parts.correctText) + '</span>' +
+      (parts.correctZh ? '（<span class="q-fb-pick-zh">' + YQ.formatInlineQuotes(parts.correctZh) + '</span>）' : '') +
+      '</div>';
+    var sentence = '';
+    var fs = parts.fullSentence;
+    // drill 的完整句就是词头本身时不再重复展示（drillHead 已呈现）。
+    if (fs && !(q && q.drill && fs === String(q.head || ''))) {
+      sentence = '<div class="q-fb-sentence"><div class="q-fb-sentence-text">' +
+        YQ.formatStemSegments(fs) + '</div>' +
+        YQ.speechButton('mini-speak', '朗读正确整句', fs, {
+          isJa: true, reading: q && q.reading, isKana: !!(q && q.isKana)
+        }) + '</div>';
+    }
+    var wrong = '';
+    if (parts.chosenText) {
+      wrong = '<div class="q-fb-wrong-pick"><b>你选了「' + YQ.esc(parts.chosenText) + '」</b>：' +
+        YQ.formatInlineQuotes(parts.chosenWhy || '与题目要求不符。') + '</div>';
+    }
+    return '<div class="q-fb-block q-fb-diff"><b>答案与错项辨析</b>' + right + sentence + wrong + '</div>';
+  }
+
+  // Block 3 — 考点解析（线索 + 规则 + 语法公式）+ 语法卡入口。
+  function fbRuleBlockHtml(parts) {
+    if (!parts.analysis && !parts.gid) return '';
+    var html = '<div class="q-fb-block q-fb-rule"><b>考点解析</b>';
+    if (parts.analysis) html += '<div class="q-fb-text">' + YQ.formatInlineQuotes(parts.analysis) + '</div>';
+    if (parts.gid) {
+      html += '<button type="button" class="q-grammar-btn" data-act="microGrammar" data-g="' +
+        YQ.esc(parts.gid) + '">查看语法卡 →</button>';
+    }
+    return html + '</div>';
+  }
+
+  function microListenHtml(q, parts, label) {
+    var fs = parts.fullSentence;
+    if (!fs || !YQ.canSpeak || !YQ.canSpeak(fs, { isJa: true })) return '';
+    return '<button type="button" class="q-micro-listen" data-act="microSpeak" data-text="' +
+      YQ.esc(fs) + '"' +
+      (q && q.reading ? ' data-reading="' + YQ.esc(q.reading) + '"' : '') +
+      (q && q.isKana ? ' data-kana="1"' : '') +
+      '>' + YQ.speakerIcon() + ' ' + label + '</button>';
+  }
+
   function microFeedbackHtml(q, ans) {
     if (!session || session.mode === 'exam' || !isCurrentLocked()) return '';
     if (ans === null || ans === undefined) return '';
-    var ok = isCorrect(q, ans);
-    var correct = correctText(q);
-    var fullSentence = microSentence(q);
-    var oneLine = microTakeaway(q);
-    var deep = microExplain(q);
-    var hasGrammar = !!(q && q.g);
-    var listen = '';
-    if (fullSentence && YQ.canSpeak && YQ.canSpeak(fullSentence, { isJa: true })) {
-      listen = '<button type="button" class="q-micro-listen" data-act="microSpeak" data-text="' +
-        YQ.esc(fullSentence) + '">' + YQ.speakerIcon() + ' 再听整句</button>';
-    }
+    var parts = parseFeedbackParts(q, ans);
+    var ok = parts.ok;
     var status = ok
       ? '<b class="q-micro-status ok">✓ 回答正确</b>'
-      : '<b class="q-micro-status bad">✗ 正确答案：' + YQ.esc(correct) + '</b>';
-    var deepHtml = '';
-    if (deep || hasGrammar) {
-      deepHtml = '<details class="q-deep-exp">' +
-        '<summary><span>展开深度解析</span><span class="q-deep-chev">▾</span></summary>' +
-        '<div class="q-deep-body">' + (deep ? YQ.formatInlineQuotes(deep) : '') +
-        (hasGrammar ? '<button type="button" class="q-grammar-btn" data-act="microGrammar" data-g="' +
-          YQ.esc(q.g) + '">查看语法卡 →</button>' : '') +
-        '</div></details>';
+      : '<b class="q-micro-status bad">✗ 答错了 · 正确答案：' + YQ.esc(parts.correctText) + '</b>';
+    var head = '<div class="q-micro-head">' + status +
+      microListenHtml(q, parts, ok ? '朗读整句' : '朗读正确整句') + '</div>' +
+      '<div class="q-micro-audio">' + audioPillsHtml() + '</div>';
+    if (!ok) {
+      // 答错：三段式学习卡立即完整展开，绝不折叠。
+      return '<div class="q-micro-fb bad">' + head +
+        fbZhBlockHtml(parts) + fbDiffBlockHtml(parts, q) + fbRuleBlockHtml(parts) + '</div>';
     }
-    return '<div class="q-micro-fb ' + (ok ? 'ok' : 'bad') + '">' +
-      '<div class="q-micro-head">' + status + listen + '</div>' +
-      '<div class="q-micro-audio">' + audioPillsHtml() + '</div>' +
-      (oneLine ? '<div class="q-micro-one"><b>核心</b>' + YQ.esc(oneLine) + '</div>' : '') +
-      deepHtml +
-      '</div>';
+    // 答对：保持轻快 —— 一行题目译文 + 可折叠的完整解析与译文。
+    var zhLine = parts.promptZh
+      ? '<div class="q-fb-zh-line"><b>题目译文</b>' + YQ.formatInlineQuotes(clipText(parts.promptZh, 60)) + '</div>'
+      : '';
+    var deepBody = fbZhBlockHtml(parts) + fbDiffBlockHtml(parts, q) + fbRuleBlockHtml(parts);
+    var details = deepBody
+      ? '<details class="q-deep-exp">' +
+        '<summary><span>查看完整解析与译文</span><span class="q-deep-chev">▾</span></summary>' +
+        '<div class="q-deep-body">' + deepBody + '</div></details>'
+      : '';
+    return '<div class="q-micro-fb ok">' + head + zhLine + details + '</div>';
   }
 
   function orderChip(q, i, position) {
@@ -489,10 +888,17 @@
       '<div class="order-pool" id="order-pool">' + poolHtml + '</div>';
   }
 
+  // 回炉题卡顶部的冷静提示条：做对剩余错题即可通关。
+  function retryBannerHtml(q) {
+    if (!q || !q._requeue) return '';
+    return '<div class="q-retry-banner">错题回炉 · 做对剩余错题即可通关！</div>';
+  }
+
   function questionHtml(q, ans, index, total) {
     var locked = isMicroMode() && isCurrentLocked();
     if (q.drill) {
       return '<div class="qcard drill">' +
+        retryBannerHtml(q) +
         drillHead(q, false) +
         mixedRow(q.hint, 'prompt-row', 'mini-speak', '朗读提示', 'drill-hint') +
         '<div class="options simple">' + q.options.map(function (opt, i) {
@@ -519,6 +925,7 @@
     }
 
     return '<div class="qcard">' +
+      retryBannerHtml(q) +
       '<div class="qmeta">' + badges + YQ.speechButton('q-speak', '朗读完整题干', q.s, { isJa: true }) + '</div>' +
       '<div class="stem' + (q.t === 'star' ? ' star' : '') + '">' + stemHtml(q) + '</div>' +
       promptHtml(q.p) +
@@ -664,15 +1071,28 @@
     if (!node) return;
     if (existing) {
       if (existing.parentNode) existing.parentNode.replaceChild(node, existing);
-      return;
-    }
-    var anchor = q && q.t === 'order' ? body.querySelector('.order-pool') : body.querySelector('.options');
-    if (anchor && anchor.parentNode) {
-      anchor.parentNode.insertBefore(node, anchor.nextSibling);
     } else {
-      var card = body.querySelector('.qcard');
-      if (card) card.appendChild(node);
-      else body.appendChild(node);
+      var anchor = q && q.t === 'order' ? body.querySelector('.order-pool') : body.querySelector('.options');
+      if (anchor && anchor.parentNode) {
+        anchor.parentNode.insertBefore(node, anchor.nextSibling);
+      } else {
+        var card = body.querySelector('.qcard');
+        if (card) card.appendChild(node);
+        else body.appendChild(node);
+      }
+    }
+    // 答错时把富解析卡平滑滚入视野，长解释绝不会被裁掉（同一答案只滚一次）。
+    if (q && !isCorrect(q, ans)) {
+      var key = (session ? session.id + ':' + session.index : '') + ':' +
+        (Array.isArray(ans) ? ans.join(',') : String(ans));
+      if (key !== lastFbScrollKey) {
+        lastFbScrollKey = key;
+        try {
+          node.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        } catch (e) {
+          try { node.scrollIntoView(); } catch (e2) { /* ignore */ }
+        }
+      }
     }
   }
 
@@ -714,12 +1134,28 @@
   }
 
   function requeueWrong(q, index) {
-    if (!session || session.mode === 'exam' || !q || q._requeue) return;
+    if (!session || session.mode === 'exam' || !q) return;
+    if (q._requeue) {
+      // 回炉题又做错了：再给一次巩固机会（每题最多回炉 2 次），真正做对才放行。
+      var attempt = q._retryCount || 1;
+      if (attempt >= 2) return;
+      var again = cloneQuestion(q);
+      again._retryCount = attempt + 1;
+      session.questions.push(again);
+      session.answers.push(null);
+      session.locked.push(false);
+      session.requeueCount = (session.requeueCount || 0) + 1;
+      try { YQ.toast('这题还没稳，再巩固一次就过关！', 2200); } catch (e) { /* ignore */ }
+      return;
+    }
     if (!session.requeued) session.requeued = {};
     var key = questionKey(q, index);
     if (session.requeued[key]) return;
     session.requeued[key] = true;
     var clone = cloneQuestion(q);
+    clone._retryCount = 1;
+    // 记录原始题 key：finish() 用它找到每道错题「最新一次」回炉判定掌握。
+    clone._originKey = key;
     session.questions.push(clone);
     session.answers.push(null);
     session.locked.push(false);
@@ -926,7 +1362,13 @@
     var text = el.getAttribute('data-text') || '';
     if (!text) return;
     try {
-      var p = YQ.speak(text, { isJa: true, el: el, user: true });
+      var p = YQ.speak(text, {
+        isJa: true,
+        isKana: el.hasAttribute('data-kana'),
+        reading: el.getAttribute('data-reading') || '',
+        el: el,
+        user: true
+      });
       if (p && typeof p.catch === 'function') p.catch(function () {});
     } catch (e) { /* ignore */ }
   });
@@ -976,7 +1418,28 @@
     retries.forEach(function (item) {
       if (isCorrect(item.q, item.ans)) requeueCorrect++;
     });
-    var requeueCleared = requeueTotal > 0 && requeueCorrect === requeueTotal;
+
+    // 通关门槛（错题必须真正掌握）：每道答错的原始题，其「最新一次」回炉
+    // 必须做对；没有回炉（模拟考 / 跳过）或最新一次回炉仍错，都算未掌握。
+    var missedOriginals = [];
+    originals.forEach(function (item) {
+      if (!isCorrect(item.q, item.ans)) missedOriginals.push(item);
+    });
+    var stillUnmastered = [];
+    missedOriginals.forEach(function (item) {
+      var key = questionKey(item.q, item.index);
+      var latest = null;
+      for (var r = 0; r < retries.length; r++) {
+        var rq = retries[r].q;
+        if (!rq) continue;
+        var rk = rq._originKey || questionKey(rq, retries[r].index);
+        if (rk === key) latest = retries[r];
+      }
+      if (!latest || !isCorrect(latest.q, latest.ans)) stillUnmastered.push(item.q);
+    });
+    // 回炉全部巩固 = 所有错题的最新一次回炉都做对了。
+    var requeueCleared = missedOriginals.length > 0 && stillUnmastered.length === 0;
+    var passed = (total > 0) && (stillUnmastered.length === 0) && ((correct / total) >= 0.6 || requeueCleared);
 
     session.result = {
       id: session.id,
@@ -991,10 +1454,14 @@
       requeueTotal: requeueTotal,
       requeueCorrect: requeueCorrect,
       requeueCleared: requeueCleared,
+      passed: passed,
+      unmastered: stillUnmastered,
       details: details
     };
 
-    if (!session._cpCompleted) {
+    // 只有真正掌握（passed）才解锁战役节点；未通关时保留战役上下文，
+    // 等「立即重练错题」全部做对后再解锁，绝不提前 complete。
+    if (passed && !session._cpCompleted) {
       session._cpCompleted = true;
       if (global.YQ && typeof global.YQ.completeCampaignNode === 'function') {
         global.YQ.completeCampaignNode('quiz');
@@ -1024,10 +1491,11 @@
       global.YQ.Progress.pulseGain('grammar', { correct: correct, total: total, cleared: clearedCount });
     }
     var originUnitId = session.originSpec && session.originSpec.unitId;
-    if (originUnitId) {
+    // 单元通关旗标同样只在真正掌握时写入，避免未通关却假解锁下一关。
+    if (passed && originUnitId) {
       try { global.localStorage.setItem('yq_unit_quiz_' + session.originSpec.unitId, '1'); } catch (e) { /* storage may be full */ }
     }
-    if (global.YQ_SFX && global.YQ_SFX.victory) {
+    if (passed && global.YQ_SFX && global.YQ_SFX.victory) {
       try { global.YQ_SFX.victory(); } catch (e2) { /* audio never blocks */ }
     }
     resultFilter = 'all';
@@ -1041,14 +1509,14 @@
       if (!Array.isArray(ans) || !ans.length) return '未作答';
       return ans.map(function (i) { return optText(q.o[i]); }).join('　');
     }
-    if (q.drill) return q.options[ans];
+    if (q.drill) return optText(q.options && q.options[ans]);
     return optText(q.o[ans]);
   }
 
   function correctText(q) {
     if (q.drill) {
       var target = Array.isArray(q.answer) ? q.answer[0] : q.answer;
-      return q.options[target];
+      return optText(q.options && q.options[target]);
     }
     if (q.t === 'order') {
       return (q.a || []).map(function (i) { return optText(q.o[i]); }).join('　');
@@ -1090,11 +1558,29 @@
     var tag = '<span class="' + (ok ? 'tag-ok' : 'tag-bad') + '">' + (ok ? '正确' : '错误') + '</span>';
     var start = '<div class="review-card ' + (ok ? 'ok' : 'bad') + '" id="review-q-' + index + '">';
     if (q.drill) {
+      if (!ok) {
+        // 错题回顾：题目译文 + 正确答案（含译文）vs 你的选择（含错因）+ 考点解析 + 朗读。
+        var dp = parseFeedbackParts(q, ans);
+        return start + '<div class="review-head">' + badge + tag + '</div>' +
+          drillHead(q, true) + mixedRow(q.hint, 'prompt-row', 'mini-speak', '朗读提示', 'drill-hint') +
+          fbZhBlockHtml(dp) + fbDiffBlockHtml(dp, q) +
+          reviewOptions(q, ans) + fbRuleBlockHtml(dp) + '</div>';
+      }
       return start + '<div class="review-head">' + badge + tag + '</div>' +
         drillHead(q, true) + mixedRow(q.hint, 'prompt-row', 'mini-speak', '朗读提示', 'drill-hint') +
         reviewLine('你选：', answerText(q, ans), '', { isKana: q.isKana }) +
-        (!ok ? reviewLine('正确：', correctText(q), 'good', { isKana: q.isKana }) : '') +
         reviewOptions(q, ans) + explanation(q.explain) + '</div>';
+    }
+
+    if (!ok) {
+      var parts = parseFeedbackParts(q, ans);
+      return start + '<div class="qmeta">' + badge +
+        '<span class="badge">' + (TYPE_LABEL[q.t] || '选择') + '</span>' +
+        '<span class="badge badge-lvl">' + YQ.esc(q.l) + '</span>' + tag +
+        YQ.speechButton('q-speak', '朗读完整题干', q.s, { isJa: true }) + '</div>' +
+        '<div class="stem' + (q.t === 'star' ? ' star' : '') + '">' + stemHtml(q) + '</div>' + promptHtml(q.p) +
+        fbZhBlockHtml(parts) + fbDiffBlockHtml(parts, q) +
+        reviewOptions(q, ans) + fbRuleBlockHtml(parts) + '</div>';
     }
 
     var sentence = completedSentence(q);
@@ -1102,9 +1588,7 @@
       '<span class="badge">' + (TYPE_LABEL[q.t] || '选择') + '</span>' +
       '<span class="badge badge-lvl">' + YQ.esc(q.l) + '</span>' + tag +
       YQ.speechButton('q-speak', '朗读完整题干', q.s, { isJa: true }) + '</div>' +
-      '<div class="stem">' + stemHtml(q) + '</div>' + promptHtml(q.p) +
-      (ok ? '' : reviewLine('你的答案：', answerText(q, ans), 'bad', { isJa: ans != null })) +
-      (ok ? '' : reviewLine('正确答案：', correctText(q), 'good', { isJa: true })) +
+      '<div class="stem' + (q.t === 'star' ? ' star' : '') + '">' + stemHtml(q) + '</div>' + promptHtml(q.p) +
       (sentence ? '<div class="complete-sent"><div><b>完整句子</b><div>' +
         YQ.formatStemSegments(sentence) + '</div></div>' +
         YQ.speechButton('mini-speak', '朗读完整句子', sentence, { isJa: true }) + '</div>' : '') +
@@ -1180,11 +1664,14 @@
     }
     var rate = res.total ? Math.round((res.correct / res.total) * 100) : 0;
     var wrongN = Math.max(0, res.total - res.correct);
+    // 未通关（错题未全部掌握）：鼓励式重练界面，而不是通用胜利页。
+    var failed = res.passed === false && !!res.unmastered && res.unmastered.length > 0;
+    var unmasteredN = failed ? res.unmastered.length : 0;
     var handoffCorrect = typeof res.correct === 'number' ? res.correct : (res.details || []).filter(function (d) { return d.ok; }).length;
     var handoffTotal = typeof res.total === 'number' && res.total ? res.total : (res.details || []).length;
     var handoffWrong = Math.max(0, handoffTotal - handoffCorrect);
     var backTxt = YQ.prevLabel ? YQ.prevLabel('首页') : '首页';
-    var canAgain = !!(session && session.kind === 'grammar' && session.mode !== 'history');
+    var canAgain = !!(session && session.kind === 'grammar' && session.mode !== 'history') && !failed;
     var modeTag = session && session.kind === 'grammar' && session.mode && session.mode !== 'history'
       ? (session.mode === 'exam' ? '模拟考' : '3 分钟微刷')
       : '';
@@ -1197,6 +1684,11 @@
         requeueBadge = '<div class="q-requeue-note">错题回炉 ' + (res.requeueCorrect || 0) + ' / ' +
           res.requeueTotal + ' 已巩固 · 未巩固的错题已留在错题本</div>';
       }
+    }
+    var retryBanner = '';
+    if (failed) {
+      retryBanner = '<div class="q-result-retry" role="status"><b>错题回炉 · 通关挑战</b>' +
+        '<span>还有 ' + unmasteredN + ' 道错题没做对。先看懂下面的题目译文与考点解析，再练一遍全部做对，立刻解锁下一关！</span></div>';
     }
     if (resultFilter !== 'all' && resultFilter !== 'wrong' && resultFilter !== 'ok') resultFilter = 'all';
 
@@ -1227,16 +1719,19 @@
 
     var html =
       '<div class="result-top">' +
-        '<button class="back-btn" data-act="resultHome">← 返回' + YQ.esc(backTxt) + '</button>' +
+        '<button class="back-btn" data-act="resultHome">' + (failed ? '← 先回主页' : '← 返回' + YQ.esc(backTxt)) + '</button>' +
         '<div class="result-summary">' +
           '<div class="rs-main">' +
-            '<div class="rs-title">' + (wrongN === 0 ? '全部正确，太棒了！' : '完成，错题已收录') + '</div>' +
-            '<div class="rs-sub">正确率 ' + rate + '%' + (modeTag ? ' · ' + modeTag : '') +
-              (wrongN ? ' · ' + wrongN + ' 道错题已加入错题本' : '') + '</div>' +
+            '<div class="rs-title">' + (failed ? '还差一点就通关！' : (wrongN === 0 ? '全部正确，太棒了！' : '完成，错题已收录')) + '</div>' +
+            '<div class="rs-sub">' + (failed
+              ? '还有 ' + unmasteredN + ' 道错题需要再练一遍，全部做对立刻解锁下一关'
+              : '正确率 ' + rate + '%' + (modeTag ? ' · ' + modeTag : '') +
+                (wrongN ? ' · ' + wrongN + ' 道错题已加入错题本' : '')) + '</div>' +
           '</div>' +
           '<div class="rs-score"><b>' + res.correct + '</b><span>/ ' + res.total + '</span></div>' +
         '</div>' +
         requeueBadge +
+        retryBanner +
         '<div class="seg small result-filter" role="group" aria-label="筛选答题结果">' +
           filterBtn('all', '全部', res.total) +
           filterBtn('wrong', '错题', wrongN) +
@@ -1251,14 +1746,18 @@
       (YQ.Progress && YQ.Progress.renderHandoffCard
         ? YQ.Progress.renderHandoffCard('grammar', { correct: handoffCorrect, wrong: handoffWrong })
         : '') +
-      (canAgain ? '<div class="result-again-space" aria-hidden="true"></div>' : '') +
-      '<div class="result-foot' + (canAgain ? ' with-again5' : '') + '">' +
-        (canAgain ? '<button type="button" class="btn primary result-again5" data-act="resultAgain5">▶ 再来 5 题（约 2 分钟）</button>' : '') +
+      ((canAgain || failed) ? '<div class="result-again-space" aria-hidden="true"></div>' : '') +
+      '<div class="result-foot' + ((canAgain || failed) ? ' with-again5' : '') + '">' +
+        (failed
+          ? '<button type="button" class="btn primary result-again5 q-retry-cta" data-act="quizRetryMissed">↻ 立即重练这 ' + unmasteredN + ' 道错题</button>'
+          : (canAgain ? '<button type="button" class="btn primary result-again5" data-act="resultAgain5">▶ 再来 5 题（约 2 分钟）</button>' : '')) +
         '<div class="rf-score">得分 <b>' + res.correct + '</b> / ' + res.total + ' · 正确率 ' + rate + '%</div>' +
         '<div class="rf-actions">' +
           '<button class="btn ghost" data-act="resultRetry">再看一遍</button>' +
           '<button class="btn ghost" data-act="goto" data-to="/me/wrong">错题本</button>' +
-          '<button class="btn primary" data-act="resultHome">返回' + YQ.esc(backTxt) + '</button>' +
+          (failed
+            ? '<button class="btn ghost" data-act="resultHome">先回主页</button>'
+            : '<button class="btn primary" data-act="resultHome">返回' + YQ.esc(backTxt) + '</button>') +
         '</div>' +
       '</div>';
 
@@ -1301,6 +1800,12 @@
   YQ.action('resultHome', function () {
     if (YQ && typeof YQ.stopSpeak === 'function') {
       try { YQ.stopSpeak(); } catch (e) { /* ignore */ }
+    }
+    // 未通关就回主页 = 放弃本次挑战：取消战役节点，避免假解锁下一关。
+    // （点「立即重练错题」不会走这里，战役上下文得以保留。）
+    var gaveUp = !!(session && session.result && session.result.passed === false && !session._cpCompleted);
+    if (gaveUp && global.YQ && typeof global.YQ.cancelCampaignNode === 'function') {
+      try { global.YQ.cancelCampaignNode(); } catch (e2) { /* ignore */ }
     }
     session = null;
     YQ.go('/home', true);
@@ -1367,6 +1872,57 @@
       mode: 'micro',
       replace: true
     });
+  });
+
+  // 立即重练未掌握的错题：只带 stillUnmastered 开一局新练习。
+  // 关键：不 cancelCampaignNode —— 保留战役上下文，全部做对后 finish()
+  // 会 completeCampaignNode('quiz')，回到主页即触发 Stage Clear 庆祝。
+  YQ.action('quizRetryMissed', function () {
+    if (!session || !session.result || session.result.passed !== false) return;
+    var list = session.result.unmastered || [];
+    var qs = [];
+    for (var i = 0; i < list.length; i++) {
+      var src = list[i];
+      if (!src) continue;
+      // 浅拷贝并剥掉回炉内部标记，让它们以「原始题」身份进入新练习。
+      var copy = {};
+      for (var key in src) {
+        if (Object.prototype.hasOwnProperty.call(src, key) &&
+            key !== '_requeue' && key !== '_retryCount' && key !== '_originKey') {
+          copy[key] = src[key];
+        }
+      }
+      qs.push(copy);
+    }
+    if (!qs.length) {
+      YQ.toast('没有需要重练的错题');
+      return;
+    }
+    var spec = session.originSpec || {};
+    var level = spec.level || session.level || '';
+    var unitId = spec.unitId || '';
+    var subtitle = '做对全部 ' + qs.length + ' 道错题，立刻解锁下一关';
+    YQ.haptic(10);
+    if (session.kind === 'drill') {
+      startDrill({
+        title: '错题回炉',
+        subtitle: subtitle,
+        questions: qs,
+        level: level,
+        mode: session.mode === 'exam' ? 'drill' : (session.mode || 'drill'),
+        replace: true
+      });
+    } else {
+      startGrammar({
+        title: '错题回炉',
+        subtitle: subtitle,
+        questions: qs,
+        level: level,
+        mode: 'micro',
+        unitId: unitId,
+        replace: true
+      });
+    }
   });
 
   YQ.action('resultRetry', function () {

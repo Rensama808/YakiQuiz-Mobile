@@ -112,11 +112,33 @@ final class MainViewController: UIViewController, WKScriptMessageHandler, WKNavi
                 });
               } catch (e) {}
             },
+            speakJaWithAccent: function(text, rate, isKana, id, accent, reading) {
+              try {
+                var a = (accent === undefined || accent === null) ? -1 : Number(accent);
+                if (!isFinite(a)) a = -1;
+                window.webkit.messageHandlers.yqBridge.postMessage({
+                  act: 'speakJa',
+                  text: String(text || ''),
+                  rate: Number(rate || 1),
+                  isKana: !!isKana,
+                  id: String(id || ''),
+                  accent: Math.trunc(a),
+                  reading: String(reading || '')
+                });
+              } catch (e) {}
+            },
             stopSpeak: function() {
               try { window.webkit.messageHandlers.yqBridge.postMessage({ act: 'stopSpeak' }); } catch (e) {}
             },
             vibrate: function(ms) {
               try { window.webkit.messageHandlers.yqBridge.postMessage({ act: 'vibrate', ms: Number(ms || 12) }); } catch (e) {}
+            },
+            setVoiceStyle: function(styleId) {
+              try { window.webkit.messageHandlers.yqBridge.postMessage({ act: 'setVoiceStyle', styleId: Number(styleId) }); } catch (e) {}
+            },
+            getVoiceStyle: function() {
+              var v = window.__yqCaps ? window.__yqCaps.voiceStyle : undefined;
+              return (typeof v === 'number') ? v : 10005;
             }
           };
         })();
@@ -210,7 +232,8 @@ final class MainViewController: UIViewController, WKScriptMessageHandler, WKNavi
         let loading = ttsEngine.isLoading ? "true" : "false"
         let sysJa = ttsEngine.hasSystemJapanese ? "true" : "false"
         let st = ttsEngine.statusText.replacingOccurrences(of: "\"", with: "\\\"")
-        return "{\"local\":\(local),\"loading\":\(loading),\"sysJa\":\(sysJa),\"state\":\"\(st)\",\"waitMs\":\(JaTtsEngine.initWaitMs)}"
+        let voiceStyle = ttsEngine.getVoiceStyle()
+        return "{\"local\":\(local),\"loading\":\(loading),\"sysJa\":\(sysJa),\"state\":\"\(st)\",\"waitMs\":\(JaTtsEngine.initWaitMs),\"voiceStyle\":\(voiceStyle)}"
     }
 
     private func pushTtsStateToWeb() {
@@ -248,8 +271,11 @@ final class MainViewController: UIViewController, WKScriptMessageHandler, WKNavi
             let rate = (body["rate"] as? Double) ?? 1.0
             let isKana = (body["isKana"] as? Bool) ?? false
             let id = (body["id"] as? String) ?? ""
+            let accent = (body["accent"] as? NSNumber)?.intValue ?? -1
+            let reading = (body["reading"] as? String) ?? ""
             ttsEngine.speak(
                 text: text, rate: rate, isKana: isKana, id: id,
+                accent: accent, reading: reading,
                 onTimings: { [weak self] timingsId, timingsJson in
                     // The engine invokes this on the main thread as AVAudioPlayer starts.
                     let escaped = timingsId
@@ -264,6 +290,12 @@ final class MainViewController: UIViewController, WKScriptMessageHandler, WKNavi
 
         case "stopSpeak":
             ttsEngine.stop()
+
+        case "setVoiceStyle":
+            let styleId = (body["styleId"] as? NSNumber)?.intValue ?? 10005
+            ttsEngine.setVoiceStyle(styleId)
+            // Refresh window.__yqCaps.voiceStyle so getVoiceStyle()/ttsCaps() stay current.
+            pushTtsStateToWeb()
 
         case "vibrate":
             impactLight.prepare()
