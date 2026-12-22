@@ -132,9 +132,10 @@
       var it=t.it,ok=cmd==='ok',w=it.word;
       if(!t.retry){
         it.ok=ok;r.graded++;
-        if(!r.solo&&r.graded===r.items.length){
+        if(r.graded===r.items.length){
           var words=Y.state.words;
-          words.mixedGroups=(Number.isSafeInteger(words.mixedGroups)?words.mixedGroups:0)+1;
+          if(r.solo)words.focusGroups=W.focusGroups(true);
+          else words.mixedGroups=(Number.isSafeInteger(words.mixedGroups)?words.mixedGroups:0)+1;
         }
         if(ok)r.correct++;else {
           r.misses.push(w);

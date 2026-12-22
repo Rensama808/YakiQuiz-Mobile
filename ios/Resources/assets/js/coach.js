@@ -14,11 +14,17 @@
       !raw.pins.every(function(p){return typeof p==='string' && p.charAt(0)==='/';})||
       !Object.prototype.hasOwnProperty.call(goals,raw.goal)||[5,10,20,30].indexOf(raw.minutes)<0)return false;
     if(raw.day && (!obj(raw.day.seen)||typeof raw.day.key!=='string'||!count(raw.day.answers)||!count(raw.day.returns)))return false;
+    if(raw.day && 'skipped' in raw.day && (!obj(raw.day.skipped)||!Object.keys(raw.day.skipped).every(function(id){
+      return /^(s|v|k):/.test(id)&&raw.day.skipped[id]===true;
+    })))return false;
     return Object.keys(raw.items).every(function(id){
       return /^(s|v|k):/.test(id) && obj(raw.items[id]) && Object.keys(raw.items[id]).every(function(k){
         var v=raw.items[id][k];
         return Object.prototype.hasOwnProperty.call(skills,k)&&obj(v)&&count(v.n)&&count(v.right)&&v.right<=v.n&&
-          count(v.run)&&v.run<=v.right&&Number.isFinite(v.trend)&&v.trend>=0&&v.trend<=1&&count(v.last)&&count(v.due);
+          count(v.run)&&v.run<=v.right&&Number.isFinite(v.trend)&&v.trend>=0&&v.trend<=1&&count(v.last)&&count(v.due)&&
+          (!('hintRun' in v)||(id.indexOf('s:foundation:')===0&&count(v.hintRun)&&v.hintRun<=2))&&
+          (!('corrected' in v)||typeof v.corrected==='boolean')&&
+          (!('promotedAt' in v)||(count(v.promotedAt)&&v.promotedAt<=v.last&&v.promotedAt<=8640000000000000));
       });
     });
   }
@@ -30,7 +36,14 @@
   data=load();
   function day(){
     var key=date(Date.now());
-    if(!data.day || data.day.key!==key || !data.day.seen)data.day={key:key,answers:0,returns:0,seen:{}};
+    if(!data.day || data.day.key!==key || !data.day.seen)data.day={key:key,answers:0,returns:0,seen:{},skipped:{}};
+    // Legacy seen entries may be skips. Snapshot only those already present.
+    if(!data.day.skipped){
+      data.day.skipped={};
+      Object.keys(data.day.seen).forEach(function(id){
+        if(/^(s|v|k):/.test(id))data.day.skipped[id]=true;
+      });
+    }
     return data.day;
   }
   function persist(){
@@ -49,11 +62,36 @@
     var group=data.items[id]||(data.items[id]={});
     var v=group[skill]||(group[skill]={n:0,right:0,run:0,trend:0});
     var now=Date.now();
-    v.n++;v.right+=ok?1:0;v.last=now;v.run=ok?v.run+1:0;
-    v.trend=0.65*v.trend+(ok?0:0.35);
+    var objective=skill!=='recall';
+    // Old streaks have only last. Anchor once, before subsequent attempts move it.
+    if(objective && v.run && v.promotedAt===undefined)v.promotedAt=v.last;
+    // A failed run keeps its ten-minute deadline even after an early retry.
+    // Use the failure day, since last also includes those retries.
+    var advance=!objective || !v.n || (
+      (v.run || date(v.due-600000)!==date(now)) &&
+      (v.promotedAt===undefined || (date(v.promotedAt)!==date(now) && now-v.promotedAt>=6*3600000))
+    );
+    // A clock rollback must not make the saved profile invalid.
+    if(objective && v.promotedAt>now)v.promotedAt=now;
+    // Foundation hints respond immediately. Seed older records before changing run.
+    if(objective && id.indexOf('s:foundation:')===0){
+      v.hintRun=ok?Math.min(2,(v.hintRun===undefined?v.run:v.hintRun)+1):0;
+    }
+    v.n++;v.right+=ok?1:0;v.last=now;
+    if(!ok || advance){
+      v.run=ok?v.run+1:0;
+      v.trend=0.65*v.trend+(ok?0:0.35);
+      if(objective)delete v.corrected;
+      if(objective && ok)v.promotedAt=now;
+    }else if(objective && v.run===0){
+      v.corrected=true;
+    }
     if(Y.Personal)Y.Personal.observe(id,skill,ok,meta);
-    var factor=Y.Personal&&skill!=='recall'?Y.Personal.tune(skill).factor:1;
-    v.due=now+(ok?Math.round([1,3,7,14,30][Math.min(4,v.run-1)]*DAY*factor):600000);
+    if(!ok)v.due=now+600000;
+    else if(advance){
+      var factor=Y.Personal&&objective?Y.Personal.tune(skill).factor:1;
+      v.due=now+Math.round([1,3,7,14,30][Math.min(4,v.run-1)]*DAY*factor);
+    }
     if(skill==='recall')day().returns++;else day().answers++;
     day().seen[id]=now;
     persist();
@@ -227,7 +265,12 @@
   function pick(stage,unit){
     return plan(stage,unit).best;
   }
-  function skip(id){day().seen[id]=Date.now();persist();}
+  function skip(id){
+    var today=day();
+    today.seen[id]=Date.now();
+    if(/^(s|v|k):/.test(id))today.skipped[id]=true;
+    persist();
+  }
   function pin(id){var i=data.pins.indexOf(id);if(i>=0)data.pins.splice(i,1);else data.pins.unshift(id);persist();}
   Y.Coach={valid:valid,goals:goals,skills:skills,prefs:function(){return data;},day:day,configure:configure,ready:ready,record:record,word:word,
     score:score,cap:cap,focus:focus,summary:summary,pick:pick,plan:plan,round:round,evidence:evidence,skip:skip,pin:pin,quiet:function(){return !!data.quiet;},

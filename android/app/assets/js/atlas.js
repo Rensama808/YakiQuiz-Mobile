@@ -64,10 +64,15 @@
   function image(id){return 'atlas/'+id+'.webp';}
   function speak(t,reading){return !t?'':Y.speechButton('mini-speak','朗读日语',t,{isJa:true,reading:reading||''});}
   function example(jp,zh){return jp?'<div class="at-example"><div lang="ja">'+Y.Knowledge.ruby(jp)+' '+speak(jp)+'</div>'+(zh?'<p>'+e(zh)+'</p>':'')+'</div>':'';}
+  function recentCorrect(v){return !!v&&(v.run>0||v.corrected===true);}
+  // Keep today's correction out of group navigation even after the ten-minute deadline.
+  function groupDue(v){
+    return v.due<=Date.now()&&!(v.corrected===true&&new Date(v.last).toDateString()===new Date().toDateString());
+  }
   function status(i){
     if(D.quiz[i].kind==='pitch')return '仅供查阅';
     var v=C.evidence(keyOf(i),'use');
-    return !v?'未做':!v.run?'待巩固':v.due<=Date.now()?'到期复习':'已答对';
+    return !v?'未做':!recentCorrect(v)?'待巩固':groupDue(v)?'到期复习':'已答对';
   }
   function row(k,i){
     var v=D[k][i],quiz=k==='quiz';
@@ -78,7 +83,7 @@
   }
   function groupStats(ids){
     var wrong=[],done=0;
-    ids.forEach(function(i){var v=C.evidence(keyOf(i),'use');if(v){done++;if(!v.run)wrong.push(i);}});
+    ids.forEach(function(i){var v=C.evidence(keyOf(i),'use');if(v){done++;if(!recentCorrect(v))wrong.push(i);}});
     return {wrong:wrong,done:done,label:'已练 '+done+'/'+ids.length+' · 最近答对 '+(done-wrong.length)+' 题'};
   }
   function groupPanel(ids){
@@ -202,10 +207,15 @@
   function nextId(t){
     var ids=context.ids||[],at=ids.indexOf(t.i);
     if(at<0)return null;
-    if(context.retry)return ids[at+1];
+    if(context.retry){
+      for(var k=at+1;k<ids.length;k++){
+        if(!recentCorrect(C.evidence(keyOf(ids[k]),'use')))return ids[k];
+      }
+      return null;
+    }
     for(var j=1;j<ids.length;j++){
       var i=ids[(at+j)%ids.length],v=C.evidence(keyOf(i),'use');
-      if(!v||v.due<=Date.now())return i;
+      if(!v||groupDue(v))return i;
     }
     return null;
   }

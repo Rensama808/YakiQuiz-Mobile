@@ -10,7 +10,7 @@
   function field(label,key,values){return '<fieldset><legend>'+label+'</legend><div class="op-options">'+Object.keys(values).map(function(id){return '<button type="button" data-act="opChoose" data-k="'+key+'" data-v="'+id+'" aria-pressed="'+(String(draft[key])===id)+'">'+values[id]+'</button>';}).join('')+'</div></fieldset>';}
   function init(){var p=C.prefs();draft={stage:Y.Progress.getProfile().startStage||'S0',minutes:p.minutes,goal:p.goal,quiet:C.quiet()?'yes':'no'};}
   function setup(first){
-    return '<section class="op op-form" data-first="'+first+'">'+title('YAKIQUIZ / 0.2.0',first?'从哪里开始？':'调整学习计划')+
+    return '<section class="op op-form" data-first="'+first+'">'+title('YAKIQUIZ / 0.2.1',first?'从哪里开始？':'调整学习计划')+
       '<p>按你的起点推荐任务，随时可以改。已有进度会保留。</p>'+
       field('01　学习起点','stage',{S0:'五十音',N5:'N5',N4:'N4',N3:'N3',N2:'N2',N1:'N1'})+
       field('02　最想做什么','goal',C.goals)+field('03　每天计划','minutes',{5:'5 分钟',10:'10 分钟',20:'20 分钟',30:'30 分钟'})+

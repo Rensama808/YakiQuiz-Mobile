@@ -139,7 +139,7 @@
     return html;
   }
   function showExample(u){
-    var zh=u.translation.split('｜'),v=evidence(u),fold=run.mode!=='repair'&&v&&v.run>=2;
+    var zh=u.translation.split('｜'),v=evidence(u),fold=run.mode!=='repair'&&v&&(v.hintRun===undefined?v.run:v.hintRun)>=2;
     var html='<h2>'+e(u.title)+'</h2><p>'+e(u.goal)+'</p>';
     u.example.split('｜').forEach(function(text,i){
       var hint='<p>'+e(zh[i])+'</p>';

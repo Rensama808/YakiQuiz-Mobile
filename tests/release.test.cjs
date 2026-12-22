@@ -19,6 +19,8 @@ for(const status of [403,429,404,500]){check(release,'0.1.0',status);assert.equa
 YQ.Update.check();timeout();assert.match(YQ.Update.panelHtml(),/超时/);
 const next=JSON.parse(JSON.stringify(release).replaceAll('0.1.1','0.2.0'));
 check(next,'0.1.1');assert.equal(started,'v0.2.0');check(next,'0.2.0');assert.equal(started,null);
+const patch=JSON.parse(JSON.stringify(next).replaceAll('0.2.0','0.2.1'));
+check(patch,'0.2.0');assert.equal(started,'v0.2.1');check(patch,'0.2.1');assert.equal(started,null);
 ctx.webkit={messageHandlers:{yqBridge:{postMessage(msg){if(msg.act==='checkRelease')id=msg.id;else iosUrl=msg.url;}}}};
 assert.match(check(release),/重新签名/);actions.openAppUpdate();assert.equal(iosUrl,base+assets[1].name);assert.equal(started,null);
 (async()=>{

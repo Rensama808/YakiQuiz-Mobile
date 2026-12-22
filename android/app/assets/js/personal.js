@@ -56,11 +56,108 @@
    var book=W.members(w.lv==='S0'?'N5':w.lv);
    return choice(id,skill,skill==='listen'?'听读音，选词义':w.w,w.m,book.filter(function(x){return x.w!==w.w&&hira(x.r)!==hira(w.r);}).map(function(x){return x.m;}),w.w+' · '+w.r+' · '+w.m);
  }
+ // Index only the taught sentence. The broad example search used by link() also
+ // includes later illustrations and substring matches, neither licenses a boost.
+ var courseWords=Object.create(null), firstByWord=Object.create(null), firstByPoint=Object.create(null);
+ var readingsByKey=Object.create(null), ambiguous=Object.create(null);
+ Object.keys(K.lessons).forEach(function(uid){
+   K.lessons[uid].words.forEach(function(w){
+     if(readingsByKey[w.r] && readingsByKey[w.r]!==w.key)ambiguous[w.r]=true;
+     readingsByKey[w.r]=w.key;
+     courseWords[w.key]=w;
+   });
+ });
+ Object.keys(K.lessons).forEach(function(uid){
+   var node=K.lessons[uid];
+
+   if(node.lesson.lv==='S0')return;
+   node.points.forEach(function(p){
+     var ex=p.examples[0];if(!ex||!points[p.id])return;
+     var tokens=ex.ja.split(/[\s、。！？「」]+/), readings=ex.rd.split(/[\s、。！？「」]+/);
+     ex.words.forEach(function(id){
+       var w=courseWords[id];if(!w || !K.byWord[id] || W.id(w)!==id)return;
+       // Require the surface and its reading in the same token, or an
+       // unambiguous kana spelling. Never infer a word from a partial kanji.
+       if(!tokens.some(function(token,i){
+         var rd=readings[i]||'';
+         if(rd.indexOf(w.r)!==0)return false;
+         var tail=rd.slice(w.r.length);
+         if(!/^(?:は|が|も|を|に|へ|で|の|と|から|まで|じゃ|ですか?|でした|だ|なら|について|だけに)?$/.test(tail))return false;
+         return token===w.w+tail || (w.r.length>=2 && token===rd && !ambiguous[w.r] && K.byWord[id].indexOf(uid)>=0);
+       }))return;
+       var ref={uid:uid,id:id,point:p.id,title:p.title,ex:ex};
+       (firstByWord[id]||(firstByWord[id]=[])).push(ref);
+       (firstByPoint[p.id]||(firstByPoint[p.id]=[])).push(ref);
+     });
+   });
+ });
+ function relations(stage){
+   var rank=levels.indexOf(stage), learned=Object.create(null), errors=Object.create(null);
+   function done(uid){
+     if(learned[uid]===undefined){
+       var n=K.lessons[uid], r=n?levels.indexOf(n.lesson.lv):-1;
+       learned[uid]=r>=0 && r<=rank && Y.Progress.isLessonDone(uid);
+     }
+     return learned[uid];
+   }
+   function taught(id){return courseWords[id] && (K.byWord[id]||[]).some(done);}
+   function exact(id){
+     return (firstByWord[id]||firstByPoint[id]||[]).filter(function(ref){
+       return done(ref.uid)&&taught(ref.id);
+     });
+   }
+   function neighbor(id,skill){
+     if(!taught(id) || ['meaning','spell','listen'].indexOf(skill)<0)return;
+     // Cache two distinct miss keys per character and skill, even for common kanji.
+     var chars=courseWords[id].kanji;
+     for(var i=0;i<chars.length;i++){
+       var ch=chars[i], key=skill+ch;
+       if(!errors[key]){
+         var hits=errors[key]=[];
+         (K.byChar[ch]||[]).some(function(other){
+           var v=C.evidence(other,skill);
+           if(v && v.n>v.right && taught(other) && courseWords[other].kanji.indexOf(ch)>=0)hits.push(other);
+           return hits.length===2;
+         });
+       }
+       var hit=errors[key].find(function(other){return other!==id;});
+       if(hit)return {ch:ch,id:hit};
+     }
+   }
+   function label(id){
+     var w=courseWords[id];return w.w===w.r?w.w:w.w+'（'+w.r+'）';
+   }
+   function note(q,linked){
+     var lines=[],id=q.id,duplicate=false;
+     if(q.skill==='kana'){
+       (K.byKana[id.slice(2)]||[]).some(function(key){
+         if(taught(key))lines.push('含此假名 · '+label(key));
+         return lines.length===2;
+       });
+     }else{
+       var near=neighbor(id,q.skill);
+       if(near)lines.push('同字「'+near.ch+'」· '+label(near.id)+'（曾答错）');
+       exact(id).some(function(ref){
+         var text='已学首句 · '+label(ref.id)+' → '+ref.title;
+         if(!points[id])text+=' · '+ref.ex.ja+' '+ref.ex.zh;
+         if(lines.indexOf(text)<0){
+           lines.push(text);
+           if(!points[id] && linked && linked.ex.ja===ref.ex.ja)duplicate=true;
+         }
+         return lines.length===2;
+       });
+     }
+     return {duplicate:duplicate,html:lines.length?'<p class="gw-note">'+lines.map(function(line){return e(line);}).join('<br>')+'</p>':''};
+   }
+   return {note:note,bonus:function(id,skill){
+     return (exact(id).length?2:0)+(neighbor(id,skill)?2:0);
+   }};
+ }
  function weak(stage,unit){
-   var items=C.prefs().items,now=Date.now(),rank=levels.indexOf(stage),pool=[],boost={};
-   var seen=C.day().seen;
+   var items=C.prefs().items,now=Date.now(),rank=levels.indexOf(stage),pool=[],boost={},related=relations(stage);
+   var skipped=C.day().skipped,today=date(now);
    Object.keys(items).forEach(function(id){
-     if(seen[id])return;
+     if(skipped[id])return;
      var lv=level(id);if(!lv||levels.indexOf(lv)>rank)return;
      if(stage==='S0'&&unit&&unit.hira&&id.indexOf('k:')===0&&unit.hira.indexOf(hira(id.slice(2)))<0){
        var stats=Y.KanaDrills&&Y.KanaDrills.getStats().items;
@@ -68,15 +165,36 @@
      }
      if(points[id]&&!Y.Progress.isLessonDone(points[id].uid))return;
      Object.keys(items[id]).forEach(function(skill){
-       var v=items[id][skill];if(v.due>now||skill==='recall'||skill==='listen'&&C.quiet())return;
-       if(v.run&&skill!=='spell'&&skill!=='listen')return;
+       var v=items[id][skill];if(!v.n||v.due>now||date(v.last)===today||skill==='recall'||skill==='listen'&&C.quiet())return;
+       var pair=null, alternate=false;
+       if(skill==='use' && points[id]){
+         // Only an answered alternate sets transferN. A miss always returns to
+         // the original. A success alternates at the next scheduled review.
+         if(v.run || v.corrected)pair=K.transfer(id);
+         var lastAlternate=Number.isSafeInteger(v.transferN) && v.transferN>0 && v.transferN===v.n;
+         alternate=!!pair && !lastAlternate;
+       }
+       if(v.run && skill!=='spell' && skill!=='listen' && !pair)return;
        var same=unit&&((unit.words||[]).some(function(w){return W.id(w)===id;})||points[id]&&points[id].uid===unit.id);
        if(boost[skill]===undefined)boost[skill]=tune(skill).boost;
-       pool.push({id:id,skill:skill,review:!!v.run,score:(v.run?0:25)+Math.min(35,(now-v.due)/day*5)+v.trend*20+(same?15:0)+(link(id,stage)?4:0)+boost[skill]});
+       pool.push({id:id,skill:skill,review:!!(v.run||v.corrected),pair:alternate?pair:null,
+         unresolved:v.run===0 && !v.corrected,score:(v.run?0:25)+Math.min(35,(now-v.due)/day*5)+v.trend*20+(same?15:0)+related.bonus(id,skill)+boost[skill]-(v.corrected?10:0)});
      });
    });
-   pool.sort(function(a,b){return b.score-a.score;});
-   for(var i=0;i<pool.length;i++){var q=make(pool[i].id,pool[i].skill);if(q){q.review=pool[i].review;return q;}}
+   // S0 keeps its overdue-based kana ordering. Elsewhere try unresolved
+   // misses first. A failed make() never changes the order of other reviews.
+   pool.sort(function(a,b){
+     if(stage!=='S0' && a.unresolved!==b.unresolved)return a.unresolved?-1:1;
+     return b.score-a.score;
+   });
+   for(var i=0;i<pool.length;i++){
+     var item=pool[i], pair=item.pair, q;
+     if(pair){
+       q=choice(item.id,'use',pair.next.ja,pair.next.zh,pair.pool,points[item.id].q.e);
+       if(q){q.transfer=true;q.original=pair.first;}
+     }else q=make(item.id,item.skill);
+     if(q){q.review=item.review;return q;}
+   }
    return null;
  }
  function diagnostic(stage){
@@ -106,10 +224,16 @@
    var html='<div class="op gw fd"><div class="op-strip"><small>'+r.stage+' · '+(r.resume?'到期补练':'能力短测')+'</small>'+btn('退出','exit','op-small')+'</div>';
    if(!q){html+=(r.n?'<h2>答对 '+r.right+' / '+r.n+' 题</h2><p>跳过 '+(r.list.length-r.n)+' 题，不计错。'+e(advice(r.stage))+'</p>':'<h2>本次未作答</h2><p>已跳过全部 '+r.list.length+' 题，不计分，不影响能力评估。</p>')+btn('回到成长页','exit','op-main');}
    else {
-     html+='<h3>'+C.skills[q.skill]+' · '+(r.at+1)+' / '+r.list.length+'</h3>'+(r.resume?(q.review?'<p>已到复习时间，再验证一次。</p>':'<p>上次这里没答对，换个时间再试一次。</p>'):'')+'<div class="fd-prompt">'+e(q.head)+'</div>';
+     html+='<h3>'+C.skills[q.skill]+' · '+(r.at+1)+' / '+r.list.length+'</h3>'+(r.resume?(q.transfer?'<p>换句验证 · 选择这句话的中文意思。</p>':q.review?'<p>已到复习时间，再验证一次。</p>':'<p>上次这里没答对，换个时间再试一次。</p>'):'')+'<div class="fd-prompt">'+e(q.head)+'</div>';
      if(q.done){
        html+='<div class="gw-example"><b>'+(q.ok?'答对了':'正确答案：'+e(q.right))+'</b><p>'+e(q.explain)+'</p></div>';
        var x=link(q.id,r.stage);
+       if(r.resume){
+         if(q.transfer)html+='<p class="gw-note">原句对照 · '+e(q.original.ja)+'<br>'+e(q.original.zh)+'</p>';
+         var note=relations(r.stage).note(q,x);
+         html+=note.html;
+         if(note.duplicate)x=null;
+       }
        if(x)html+='<p class="gw-note">'+(x.uid?'已学例句':'词典例句')+' · '+e(x.title)+'<br>'+K.ruby(x.ex.ja)+(x.ex.zh?'<br>'+e(x.ex.zh):'')+'</p>';
        html+=btn(r.resume?'继续学习':r.at===r.list.length-1?'看结果':'下一题','next','op-main');
      }else{
@@ -159,7 +283,7 @@
      q.ok=q.options[+cmd]===q.right;
    }
    q.done=true;r.n++;if(q.ok)r.right++;Y.stopSpeak();
-   if(r.resume&&points[q.id])K.evidence(q.id,q.ok);else C.record(q.id,q.skill,q.ok,{verified:true});
+   if(r.resume&&points[q.id])K.evidence(q.id,q.ok,q.transfer);else C.record(q.id,q.skill,q.ok,{verified:true});
    Y.recordStudy(1,q.ok?1:0);if(!Y.save(true))Y.toast('进度仅在本次会话有效');render();
  });
  // First objective attempt per local day and material. Keep bounded, optional backup data.
@@ -170,6 +294,13 @@
  function observe(id,s,ok,meta){
    var lv=level(id),now=Date.now();
    if(!lv||skills.indexOf(s)<0||meta&&meta.assisted||s==='listen'&&!(meta&&meta.verified))return;
+   // Coach calls observe after incrementing n and before its existing persist.
+   // A normal lesson or diagnostic attempt supersedes any old alternate.
+   if(s==='use' && points[id]){
+     var v=C.evidence(id,s);
+     if(v && meta && meta.transfer===true)v.transferN=v.n;
+     else if(v)delete v.transferN;
+   }
    var log=events(),last=log.slice().reverse().find(function(x){return x.id===id&&x.s===s;});
    if(last&&(now<=last.at||date(last.at)===date(now)))return;
    log.push({id:id,s:s,lv:lv,at:now,ok:!!ok,later:!!last&&now-last.at>=day&&now-last.at<=90*day});
@@ -207,6 +338,7 @@
      html+='<p class="gw-note">'+advice(lv)+'</p><button class="op-line" data-act="peTest" data-v="'+lv+'">'+lv+' 短测 · 6 题，不改等级 →</button></details>';
    });
    html+='<details class="fd-hint op-stat"><summary>复习节奏 · '+(Y.state.settings.fixedPractice?'默认':'自动')+'</summary><p>近 90 天每项能力最多取 60 次间隔至少一天的再练。至少 12 次、4 项材料、3 个复习日才调整。低于 70% 提前复习，达到 90% 延后；仅影响后续能力排期，不改已有词卡。</p>';
+   html+='<p>自动模式按记忆稳定度、近 30 天独立错答和逾期时长排列到期词，积压多时根据学习时长减少新词。固定模式恢复原排期顺序和新词策略。</p>';
    skills.forEach(function(s){var t=tune(s);html+='<p>'+C.skills[s]+' · '+t.right+'/'+t.n+' · '+(!t.enough?'积累中':t.boost>0?'间隔缩短 10%，优先补练':t.boost<0?'间隔延长 10%，降低优先级':'默认间隔')+'</p>';});
    return html+'<button class="op-line" data-act="peDefault">'+(Y.state.settings.fixedPractice?'重新启用自动调整':'恢复默认并暂停自动调整')+'</button></details>';
  }

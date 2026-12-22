@@ -33,7 +33,7 @@
   }
   function status(w,now){
     var c=S.getCard(id(w));
-    if(c&&c.reps)return c.due<=now?'due':'learning';
+    if(c&&c.reps)return Number.isFinite(c.due)&&c.due<=now?'due':'learning';
     if(c)return 'pending';
     var known=Y.state.words.known||{};
     return known[w.w+'|'+w.r]||known[w.w]?'marked':'fresh';
@@ -41,7 +41,6 @@
   function collect(book,now){
     var group={due:[],pending:[],fresh:[],marked:[],learning:[],total:0};
     members(book).forEach(function(w){group[status(w,now)].push(w);group.total++;});
-    group.due.sort(function(a,b){return S.getCard(id(a)).due-S.getCard(id(b)).due;});
     return group;
   }
   function summary(book){
@@ -49,9 +48,55 @@
     var mastered=t.learning.filter(function(w){var c=S.getCard(id(w));return c.state==='review'&&c.s>=21;}).length;
     return {total:t.total,practiced:t.due.length+t.learning.length,mastered:mastered,due:t.due.length,pending:t.pending.length+t.fresh.length,marked:t.marked.length};
   }
+  var DAY=86400000;
+  // Personal.observe already filters assistance, unverified listening and same-day retries.
+  function latestAnswers(now){
+    var log=Y.state.practiceLog,latest=Object.create(null);
+    if(!Array.isArray(log))return latest;
+    log.forEach(function(x){
+      if(!x||typeof x.id!=='string'||typeof x.ok!=='boolean'||
+         ['meaning','spell','listen'].indexOf(x.s)<0||!Number.isSafeInteger(x.at)||
+         x.at<=0||x.at>now||now-x.at>=30*DAY)return;
+      var skills=latest[x.id]||(latest[x.id]=Object.create(null));
+      if(!skills[x.s]||skills[x.s].at<x.at)skills[x.s]=x;
+    });
+    return latest;
+  }
+  function risk(card,skills,now){
+    var elapsed=Number.isFinite(card.last)&&card.last>0?Math.max(0,now-card.last)/DAY:0;
+    var s=Number.isFinite(card.s)&&card.s>0?Math.max(0.05,card.s):1;
+    var recall=1/(1+elapsed/(9*s));
+    var samples=0,misses=0;
+    if(skills)Object.keys(skills).forEach(function(k){samples++;if(!skills[k].ok)misses++;});
+    // Shrink sparse evidence. Only the age term grows without bound.
+    return 1-recall+0.3*misses/(samples+3)+(now-card.due)/DAY/30;
+  }
+  function rankDue(list,now,fixed){
+    if(list.length<2)return list;
+    var latest=fixed?null:latestAnswers(now);
+    return list.map(function(w){
+      var k=id(w),card=S.getCard(k);
+      return {word:w,due:card.due,score:fixed?0:risk(card,latest[k],now)};
+    }).sort(function(a,b){return b.score-a.score||a.due-b.due;})
+      .map(function(row){return row.word;});
+  }
+  // Wrap on a multiple of six so neither schedule loses its phase.
+  function focusGroups(increment){
+    var n=Y.state.words.focusGroups,limit=6000000;
+    if(!Number.isSafeInteger(n)||n<0||n>=limit)n=0;
+    return increment?(n+1)%limit:n;
+  }
+  function newInterval(due,minutes,solo,fixed){
+    if(fixed&&solo)return 1;
+    // Roughly 30 seconds per word in focus mode. Mixed study shares time with lessons.
+    var budget=solo?2*minutes:fixed?6:minutes*0.6;
+    return due>=budget*(solo?2:3)?6:due>=budget?3:1;
+  }
   function pick(stage,unit,solo){
     var book=solo?selected(stage):level(stage), now=Date.now(), pool=collect(book,now);
-    var count=solo?({5:3,10:5,20:7,30:9}[C.prefs().minutes]||5):2;
+    var minutes=C.prefs().minutes,fixed=!!Y.state.settings.fixedPractice;
+    if([5,10,20,30].indexOf(minutes)<0)minutes=10;
+    var count=solo?{5:3,10:5,20:7,30:9}[minutes]:2;
     // An atlas-only entry with the same level label is not part of the graded book.
     function inBook(w){return w&&w.lv===book&&levels[book]&&levels[book].indexOf(w)>=0;}
     var topic=solo||stage==='S0'?[]:(unit&&unit.words||[]).map(function(w){return index[id(w)];}).filter(inBook);
@@ -62,8 +107,9 @@
     if(!solo&&book!=='N5'){
       overdue=Object.keys(levels).filter(function(k){return k>=book;}).reduce(function(list,k){
         return list.concat(k===book?pool.due:levels[k].filter(function(w){return status(w,now)==='due';}));
-      },[]).sort(function(a,b){return S.getCard(id(a)).due-S.getCard(id(b)).due;});
+      },[]);
     }
+    overdue=rankDue(overdue,now,fixed);
     function take(list,n,accept){
       for(var i=0;i<list.length&&items.length<count&&n>0;i++){
         var w=list[i],k=id(w),s=status(w,now);
@@ -75,9 +121,10 @@
     function due(s){return s==='due';}
     // Under pressure reserve a new word every few groups instead of every time.
     // Advance the cycle only when a group is actually graded, never on preview.
-    var cycle=Y.state.words.mixedGroups||0;
-    var interval=solo?1:overdue.length>=18?6:overdue.length>=6?3:1;
-    var newSlot=solo||cycle%interval===0;
+    var cycle=solo?focusGroups():Y.state.words.mixedGroups;
+    if(!Number.isSafeInteger(cycle)||cycle<0)cycle=0;
+    var interval=newInterval(overdue.length,minutes,solo,fixed);
+    var newSlot=cycle%interval===0;
     take(overdue,newSlot?count-1:count,due);
     var carry=!solo&&book!=='N5'&&Y.Foundation&&!Y.Foundation.needsCheck('N5');
     if(carry&&Math.floor(cycle/interval)%3===0)take(levels.N5,1,fresh);
@@ -142,6 +189,6 @@
     var b=el.getAttribute('data-v');if(!validBook(b))return;
     Y.state.settings.wordBook=b;save();Y.closeSheet();Y.render();
   });
-  Y.WordPlan={refreshButton:refreshButton,openBooks:openBooks,id:id,selected:selected,focused:focused,books:books,members:members,summary:summary,pick:pick,switcher:switcher,planButton:planButton,
+  Y.WordPlan={focusGroups:focusGroups,refreshButton:refreshButton,openBooks:openBooks,id:id,selected:selected,focused:focused,books:books,members:members,summary:summary,pick:pick,switcher:switcher,planButton:planButton,
     example:function(w){return examples[id(w)];}};
 })(window);

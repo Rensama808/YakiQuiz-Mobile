@@ -4863,7 +4863,7 @@
     var lessonTotal = statNum('lessons', 30);
     return '<div class="pad">' +
       '<button class="back-btn" data-act="back" data-fallback="/me">← 返回' + esc(YQ.prevLabel('我的')) + '</button>' +
-      pageHead('关于', 'YAKIQUIZ // v0.2.0') +
+      pageHead('关于', 'YAKIQUIZ // v0.2.1') +
       '<section class="card">' +
         '<div class="card-title">这是什么</div>' +
         '<p class="about-p">YakiQuiz 把主线、随课回想和针对性练习串在一起，覆盖从五十音到 N1 的内容：五十音、' +
