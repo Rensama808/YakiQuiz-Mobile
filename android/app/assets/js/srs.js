@@ -163,7 +163,10 @@
   function loadDb() {
     var out = emptyDb();
     var raw = null;
-    try { raw = global.localStorage ? global.localStorage.getItem(STORAGE_KEY) : null; } catch (e) { raw = null; }
+    try {
+      var m = global.YQ_MIGRATION;
+      raw = m && m.take ? m.take(STORAGE_KEY) : global.localStorage.getItem(STORAGE_KEY);
+    } catch (e) { raw = null; }
     if (!raw) return out;
     var parsed;
     try { parsed = JSON.parse(raw); } catch (e) { return out; }
@@ -215,15 +218,18 @@
       clearTimeout(saveTimer);
       saveTimer = null;
     }
+    if (global.YQ_MIGRATION && global.YQ_MIGRATION.leaving) return false;
     if (!dirty) return true;
     dirty = false;
     try {
-      if (!global.localStorage) { dirty = true; return false; }
       db.updatedAt = now();
-      global.localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
+      var text = JSON.stringify(db);
+      if (global.YQ_ARCHIVE) global.YQ_ARCHIVE.put(STORAGE_KEY, text);
+      else global.localStorage.setItem(STORAGE_KEY, text);
     } catch (e) {
-      // Quota / private mode: keep working in memory and retry later.
+      // Re-serialize the current cards on retry, never reapply a grade.
       dirty = true;
+      if (YQ.Daily && YQ.Daily.defer) YQ.Daily.defer();
     }
     return !dirty;
   }

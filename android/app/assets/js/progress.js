@@ -24,7 +24,7 @@
 (function (global) {
   'use strict';
 
-  var YQ = global.YQ;
+  var YQ = global.YQ, archive = global.YQ_ARCHIVE;
   if (!YQ) return;
 
   var STORAGE_KEY = 'yq_progress_v1';
@@ -195,18 +195,21 @@
     var fallback = normalizeStage((appState().settings || {}).startStage);
     if (fallback) out.startStage = fallback;
     var raw = null;
-    try { raw = global.localStorage.getItem(STORAGE_KEY); } catch (e) { raw = null; }
+    try { raw = archive.current(STORAGE_KEY); } catch (e) { raw = null; }
     if (!raw) return out;
     var parsed = null;
     try { parsed = JSON.parse(raw); } catch (e2) { parsed = null; }
     if (!parsed || typeof parsed !== 'object') return out;
 
-    var stage = normalizeStage(parsed.startStage);
+    var stage = normalizeStage('startStage' in parsed ? parsed.startStage : parsed.activeStage);
     if (stage && (parsed.stageConfirmed !== false || parsed.lastStageUpdated > 0)) out.startStage = stage;
     if (parsed.enrolledLessons && typeof parsed.enrolledLessons === 'object' && !Array.isArray(parsed.enrolledLessons)) {
       Object.keys(parsed.enrolledLessons).forEach(function (id) {
         if (!id) return;
-        if (parsed.enrolledLessons[id]) out.enrolledLessons[id] = num(parsed.enrolledLessons[id], 0) || 1;
+        var entry = parsed.enrolledLessons[id];
+        if (archive.isCompleted(entry)) {
+          out.enrolledLessons[id] = num(entry, 0) || 1;
+        }
       });
     }
     if (Array.isArray(parsed.enrolledWords)) {
@@ -215,6 +218,7 @@
     out.lastStageUpdated = num(parsed.lastStageUpdated, 0);
     out.stageConfirmed = parsed.stageConfirmed === true;
     out.routeVersion = parsed.routeVersion;
+    out.hasStoredProfile = true;
     return out;
   }
 
@@ -257,10 +261,9 @@
     });
     profile.enrolledWords = out.enrolledWords;
     profile.startStage = out.startStage;
-    try {
-      global.localStorage.setItem(STORAGE_KEY, JSON.stringify(out));
-    } catch (e) { if (YQ.toast) YQ.toast('学习阶段暂时只保存在本次会话'); }
-    return out;
+    var saved = archive.saveJSON(STORAGE_KEY, out);
+    if (saved) delete appState().pendingLegacyStage;
+    return saved;
   }
 
   function copyProfile() {
@@ -286,20 +289,14 @@
     profile.startStage = stage;
     profile.stageConfirmed = true;
     profile.lastStageUpdated = now();
-    saveProfile();
-    return true;
+    return saveProfile();
   }
 
   // First-run onboarding: pick a starting point once, then stay progressive.
   function confirmStage(level) {
-    var stage = normalizeStage(level) || profile.startStage;
-    if (!stage) return false;
-    profile.startStage = stage;
-    profile.stageConfirmed = true;
-    profile.lastStageUpdated = now();
-    saveProfile();
+    var saved = setStartStage(normalizeStage(level) || profile.startStage);
     rerender();
-    return true;
+    return saved;
   }
 
   // -------------------------------------------------------------------------
@@ -307,7 +304,7 @@
   // -------------------------------------------------------------------------
   function readKanaStats() {
     var raw = null;
-    try { raw = global.localStorage.getItem(KANA_STATS_KEY); } catch (e) { raw = null; }
+    try { raw = archive.current(KANA_STATS_KEY); } catch (e) { raw = null; }
     if (!raw) return { items: {} };
     var parsed = null;
     try { parsed = JSON.parse(raw); } catch (e2) { parsed = null; }
@@ -423,7 +420,7 @@
     if (answeredKanaCount(readKanaStats()) >= 10) return true;
     var state = appState();
     var lessons = state && state.lessons;
-    return !!(lessons && typeof lessons === 'object' && Object.keys(lessons).length >= 1);
+    return !!(lessons && typeof lessons === 'object' && Object.keys(lessons).some(function (id) { return archive.isCompleted(lessons[id]); }));
   }
 
   function todayStart() {
@@ -1263,7 +1260,7 @@
     var id = str(lessonId);
     if (!id) return false;
     var state = appState();
-    if (state.lessons && state.lessons[id]) return true;
+    if (state.lessons && archive.isCompleted(state.lessons[id])) return true;
     if (profile.enrolledLessons[id]) return true;
     try { return global.localStorage.getItem('yq_unit_lesson_' + id) === '1'; }
     catch (e) { return false; }
@@ -1660,7 +1657,7 @@
   function s0SentencesDoneToday() {
     var empty = { count: 0, map: {} };
     var raw = null;
-    try { raw = global.localStorage.getItem(S0_SENT_KEY); } catch (e) { return empty; }
+    try { raw = archive.current(S0_SENT_KEY); } catch (e) { return empty; }
     if (!raw) return empty;
     var parsed = null;
     try { parsed = JSON.parse(raw); } catch (e2) { return empty; }
@@ -1692,9 +1689,7 @@
       map[key] = 1;
       done = true;
     }
-    try {
-      global.localStorage.setItem(S0_SENT_KEY, JSON.stringify({ day: todayKeySafe(), done: map }));
-    } catch (e) { /* private mode: keep the UI responsive */ }
+    archive.saveJSON(S0_SENT_KEY, { day: todayKeySafe(), done: map });
     var count = Object.keys(map).length;
     return { done: done, count: count, allDone: count >= 3 };
   }
@@ -2006,7 +2001,7 @@
     if (!profile.stageConfirmed) {
       var lessons = ctx.state && ctx.state.lessons;
       var hasCompletedLesson = !!(lessons && typeof lessons === 'object' &&
-        Object.keys(lessons).length >= 1);
+        Object.keys(lessons).some(function (id) { return archive.isCompleted(lessons[id]); }));
       if (hasCompletedLesson || answeredKanaCount(ctx.stats) >= 10) {
         profile.stageConfirmed = true;
       }
@@ -2124,7 +2119,7 @@
   function readAccum() {
     var out = freshAccum();
     var raw = null;
-    try { raw = global.localStorage.getItem(ACCUM_KEY); } catch (e) { raw = null; }
+    try { raw = archive.current(ACCUM_KEY); } catch (e) { raw = null; }
     if (raw) {
       var parsed = null;
       try { parsed = JSON.parse(raw); } catch (e2) { parsed = null; }
@@ -2149,7 +2144,7 @@
   }
 
   function saveAccum(data) {
-    try { global.localStorage.setItem(ACCUM_KEY, JSON.stringify(data)); } catch (e) { /* ignore */ }
+    archive.saveJSON(ACCUM_KEY, data);
     return data;
   }
 
@@ -2191,10 +2186,9 @@
       var previousWords = lastUnlockedCount;
       lastUnlockedCount = unlockedNow;
       if (previousWords >= 0 && wordDelta > 0) {
-        return '✦ 假名积累 +1 · 新解锁 ' + wordDelta + ' 个可拼单词！';
+        return '又能拼 ' + wordDelta + ' 个词了';
       }
-      return '✦ 假名熟练 +1 · 已掌握 ' +
-        learnedCountOf(buildLearnedMap(readKanaStats(), appState())) + ' 假名';
+      return info.char ? '认对了「' + str(info.char) + '」' : '又认对了一个假名';
     }
     if (kind === 'word') {
       var kanjiNow = getInheritedKanji().list.length;
@@ -2488,7 +2482,7 @@
       '.chain-pill:active{background:var(--ink);color:var(--card);}',
       '.chain-pill:active b{color:var(--card);}',
       '.chain-arrow{color:var(--ink3);font-size:12.5px;}',
-      '.gain-toast-host{position:fixed;left:50%;bottom:calc(78px + env(safe-area-inset-bottom,0px));z-index:1400;display:flex;flex-direction:column;align-items:center;gap:6px;width:max-content;max-width:calc(100vw - 28px);transform:translateX(-50%);pointer-events:none!important;}',
+      '.gain-toast-host{flex-direction:column;align-items:center;gap:6px;width:max-content;max-width:calc(100% - 28px);}',
       '.gain-pill{pointer-events:none!important;max-width:100%;padding:9px 14px;border:1px solid var(--ink);border-radius:999px;background:var(--ink);color:var(--card);font-size:12.5px;font-weight:600;line-height:1.4;text-align:center;box-shadow:0 6px 18px rgba(0,0,0,.18);opacity:0;transform:translateY(10px) scale(.97);transition:opacity .18s ease,transform .18s ease;}',
       '.gain-pill.show{opacity:1;transform:translateY(0) scale(1);}',
       '.link-banner{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0 0;padding:9px 11px;border:1px solid var(--line);border-left:3px solid var(--signal);background:var(--surface-soft);}',
@@ -2514,7 +2508,6 @@
       '.accum-bar{display:block;height:5px;border:1px solid var(--line);background:var(--card);overflow:hidden;}',
       '.accum-bar i{display:block;height:100%;background:var(--ink);transition:width .25s ease;}',
       '.accum-pillar-sub{font-size:12px;line-height:1.45;color:var(--ink3);}',
-      '@media(min-width:640px){.gain-toast-host{bottom:24px;}}',
       '.stage-onboard{display:flex;flex-direction:column;gap:9px;padding:14px;margin:0 0 12px;border:1px solid var(--line-strong);border-left:3px solid var(--signal);background:var(--card);}',
       '.stage-onboard h3{margin:0;font-size:15px;line-height:1.45;color:var(--ink);}',
       '.stage-onboard p{margin:0;font-size:12.5px;line-height:1.55;color:var(--ink3);}',
@@ -2710,7 +2703,7 @@
   function applyStage(level) {
     var stage = normalizeStage(level);
     if (!stage) return;
-    setStartStage(stage);
+    if (!setStartStage(stage)) return;
     closeProgressModal();
     toast('起点已切换为 ' + (stage === 'S0' ? 'S0 零基础' : stage) + '，继承内容立即生效');
     rerender();
@@ -2871,17 +2864,35 @@
   // -------------------------------------------------------------------------
   // Migrate once before the first activity. Preserve the legacy active stage,
   // never manufacture a cleared node to satisfy the stricter new gates.
-  if (profile.routeVersion !== 1 && (profile.stageConfirmed || isExistingLearner())) {
-    var legacyIndex = Math.max(0, STAGES.indexOf(profile.startStage));
-    if (!legacyIndex && learnedCountOf(buildLearnedMap(readKanaStats(), appState())) / 92 >= 0.7) legacyIndex++;
-    while (legacyIndex > 0 && legacyIndex < STAGES.length - 1) {
-      var legacy = stageLessonProgress(STAGES[legacyIndex]);
-      if (!legacy.total || legacy.done !== legacy.total) break;
-      legacyIndex++;
+  // A skipped setup legitimately has no profile, even after many free drills.
+  // Only an actual pre-route install may inherit the old 70% threshold.
+  var migration = global.YQ_MIGRATION;
+  var prior = appState();
+  var oldRoute = !migration || (migration.legacy && !prior.dailyLoop &&
+    (profile.hasStoredProfile || !prior.foundation));
+  // One blocked profile write must not undo a migration on restart. Carry only
+  // the stage determined BEFORE any new activity, never re-count free drills.
+  var inherited = migration && migration.legacy && normalizeStage(prior.pendingLegacyStage);
+  if (profile.routeVersion === 1) delete prior.pendingLegacyStage;
+  else if (inherited || (oldRoute && (profile.stageConfirmed || isExistingLearner()))) {
+    if (inherited) {
+      profile.startStage = inherited;
+      profile.stageConfirmed = true;
+    } else {
+      var legacyIndex = Math.max(0, STAGES.indexOf(profile.startStage));
+      if (!legacyIndex && learnedCountOf(buildLearnedMap(readKanaStats(), prior)) / 92 >= 0.7) legacyIndex++;
+      while (legacyIndex > 0 && legacyIndex < STAGES.length - 1) {
+        var legacy = stageLessonProgress(STAGES[legacyIndex]);
+        if (!legacy.total || legacy.done !== legacy.total) break;
+        legacyIndex++;
+      }
+      profile.startStage = STAGES[legacyIndex];
     }
-    profile.startStage = STAGES[legacyIndex];
     profile.routeVersion = 1;
-    saveProfile();
+    if (!saveProfile()) {
+      prior.pendingLegacyStage = profile.startStage;
+      YQ.save(true);
+    }
   }
   YQ.Progress = {
     STAGES: STAGES,

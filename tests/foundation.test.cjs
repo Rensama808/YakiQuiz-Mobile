@@ -27,7 +27,13 @@ for(const u of all){
  actions.fdLesson(el(u.id));assert(view().includes(u.tip));assert.equal((view().match(/data-act="speak"/g)||[]).length,u.example.split('｜').length);
 }
 assert(!state.stats.answered);home();actions.fdCheck(el('S0'));assert(!view().includes(':test'));
-actions.fdLesson(el('l07'));tap('ask');assert.match(view(),/机の上/);tap(1);assert.match(view(),/普通物品/);tap('next');assert.match(view(),/駅の前/);tap(0);tap('next');
+const daily=YQ.Daily,receipts=[];let begins=0,stops=0,resumed=0;
+YQ.Daily=Object.assign(Object.create(daily||null),{begin(){begins++;},stop(){stops++;},checkpoint(text){receipts.push(text);return '<p>短组反馈</p>';}});
+actions.fdLesson(el('l07'));assert(view().includes(YQ.Knowledge.ruby(all.find(x=>x.id==='l07').example.split('｜')[0])));tap('ask');assert.match(view(),/机の上/);tap(1);assert.match(view(),/普通物品/);assert.equal(receipts.length,0);
+assert.equal(JSON.parse(data['yakiquiz.state.v1']).stats.answered,1);
+tap('next');assert.match(view(),/駅の前/);tap(0);assert.match(view(),/短组反馈/);assert.match(view(),/短组反馈/);
+assert.deepEqual(receipts,['练过 在公园找朋友']);tap('next');
+assert(begins&&stops);YQ.Daily=daily;
 assert.equal(C.evidence('s:foundation:l07','use').n,1);assert.equal(state.stats.answered,1);assert(!Object.keys(state.lessons).length);
 assert(!F.suggest('N5',{id:'l07'}));advance(day);assert.equal(F.suggest('N5',{id:'l07'}).id,'l07');
 assert.equal(F.suggest('N5',{id:'l06'}).id,'l06');
@@ -49,6 +55,13 @@ for(const id of ids.slice(8)){state.lessons[id]=1;for(const kind of ['words','qu
 assert.match(home(),/阶段小测/);actions.opStudy();round(2);assert.equal(stage(),'N5');tap('continue');assert.equal(stage(),'N4');assert.equal(F.result('N5').status,'continued');assert.match(routes['/growth'](),/已自主继续/);
 actions.fdCheck(el('S0'));round(1);assert.equal(stage(),'N4');assert.equal(F.result('S0').status,'passed');
 assert(F.valid(state.foundation));assert(!F.valid({...state.foundation,N5:{...state.foundation.N5,miss:['l03','l03','l03']}}));
+YQ.Daily=Object.assign(Object.create(daily||null),{begin(){begins++;},stop(){stops++;},checkpoint(text){receipts.push(text);return text;}});
+const originalQuiet=C.quiet;C.quiet=()=>true;
+F.lesson(all[0],()=>resumed++);assert.match(view(),/已静音/);assert(!view().includes('data-act="speak"'));
+tap('rest');assert.equal(resumed,0);assert.equal(receipts.length,1);
+C.quiet=originalQuiet;F.lesson(all[0],()=>resumed++);tap('leave');assert.equal(resumed,1);assert.equal(receipts.length,1);
+F.lesson(all[0],()=>resumed++);tap('ask');tap(0);assert.match(view(),/先到这里/);assert.match(view(),/继续主线/);
+tap('next');assert.equal(resumed,2);assert.equal(receipts.length,2);YQ.Daily=daily;
 assert(C.valid(C.prefs()));assert.equal(C.summary().listen.n,0);
 (async()=>{
  actions.backupSave();const file=f.file;assert(file);YQ.Backup.receive('saved','');

@@ -74,11 +74,25 @@ assert(lesson.answers[chk.id].ok);assert.equal(saved(chk.point,'use').right,1);
 actions.lessonMicroComplete();YQ.current=prior;assert.match(home(),/data-kind="words"/);assert.equal(data.yq_unit_lesson_l06,'1');
 assert(!A.due('N4',f.now).length);assert.equal(plan().weak[0].id,id);
 const pickAuto=()=>{let s=ctx.YQ_QUIZ.session(),current=s.questions[s.index];actions.quizSelect(el(current.answer));};
-f.enterCourse();assert.equal(ctx.YQ_QUIZ.session().questions[0].adapt.id,id);pickAuto();assert.equal(saved(id,'use').n,2);assert(!plan().weak.length);
+function atlasPrimer(){
+  f.enterCourse();
+  const s=ctx.YQ_QUIZ.session();assert(s&&s.adaptive);
+  assert.equal(s.adaptive.limit,1);assert.equal(s.questions[0].adapt.id,id);
+  pickAuto();assert.equal(s.questions.length,1);assert.match(s.dailyReview,/dailyFeedback/);
+  actions.quizSubmit();assert.equal(ctx.YQ_QUIZ.session(),null);
+  assert.equal(YQ.wordRecallContext(),l.i);assert(!data.yq_unit_words_l06&&!data.yq_unit_quiz_l06);
+}
+atlasPrimer();assert.equal(saved(id,'use').n,2);assert(!plan().weak.length);
 f.advance(day);assert(plan().due.some(x=>x.id===chk.point));assert(plan().due.some(x=>x.id===id));
-C.skip(chk.point);home();f.enterCourse();assert.equal(ctx.YQ_QUIZ.session().questions[0].adapt.id,id);pickAuto();assert.equal(saved(id,'use').due,f.now+3*day);assert(!plan().due.some(x=>x.id===id));
+C.skip(chk.point);home();atlasPrimer();assert.equal(saved(id,'use').due,f.now+3*day);assert(!plan().due.some(x=>x.id===id));
 const pair=plan().mixed;assert.equal(pair.length,2);assert.equal(pair[0].skill,'meaning');assert.equal(pair[1].skill,'use');
-for(let n=0;n<2;n++){actions.quizNext();pickAuto();}
+// A separate ordinary round still replans after every independent answer.
+const mixedRound=C.round('N5',null,null),firstMixed=mixedRound.next();
+assert(firstMixed);assert.equal(firstMixed.adapt.id,pair[0].id);
+assert(ctx.YQ_QUIZ.startDrill({title:'综合复习',level:'N5',questions:[firstMixed],adaptive:mixedRound,resume:()=>{}}));
+pickAuto();actions.quizNext();
+assert.equal(ctx.YQ_QUIZ.session().questions[1].adapt.id,pair[1].id);pickAuto();
+ctx.YQ_QUIZ.clear();
 for(const t of pair){assert.equal(saved(t.id,t.skill).last,f.now);assert(!plan().mixed.some(x=>x.id===t.id));}
 assert.equal(S.getCard(pair[0].id).lv,'N5');assert.equal(C.day().answers,3);assert(!data.yq_unit_words_l06&&!data.yq_unit_quiz_l06);
 f.advance(day*4);for(const t of pair)assert(plan().due.some(x=>x.id===t.id));

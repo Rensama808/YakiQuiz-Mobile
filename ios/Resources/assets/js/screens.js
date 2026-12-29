@@ -908,31 +908,14 @@
     return 3;
   }
 
-  function dailyGoalStrip(plan) {
-    var goalMin = readDailyGoalMin();
-    var freeze = syncStreakFreeze();
-    var streak = freeze && freeze.protected
-      ? Math.max(YQ.streak(), Number(freeze.prevStreak) || 0)
-      : YQ.streak();
-    var steps = (plan && plan.steps) || [];
-    var remaining = 0;
-    for (var i = 0; i < steps.length; i++) if (!steps[i].done) remaining += stepEstMinutes(steps[i]);
-    var protectedNow = !!(freeze && freeze.protected && freeze.missed === 1);
-    var badge = '🛡️ 断签保护已开启' + (protectedNow ? ' · 🛡️ 已自动保护连胜' : '');
-    var note = protectedNow
-      ? '本周漏签 1 天，已用保护卡兜住，连胜继续累积。'
-      : (freeze && freeze.protected
-        ? '本周保护已使用，继续完成今日任务稳住连胜。'
-        : '本周未使用保护卡 · 漏签 1 天自动兜底。');
-    var pills = '<button class="hg-goal-pill" data-act="opEdit">调整学习计划</button>';
+  function dailyGoalStrip() {
+    var goal = readDailyGoalMin(), day = YQ.Daily && YQ.Daily.info();
+    var elapsed = day ? Math.floor(day.activeMs / 60000) : 0;
+    var label = day && day.done ? '今日目标已完成' : elapsed >= goal ? '做完这组即可达标' :
+      day && day.returning ? '欢迎回来，先练一点就好' : '随时可以休息';
     return '<div class="hg-goal-strip" data-guide="daily-goal-strip">' +
-      '<div class="hg-goal-head">' +
-        '<div><b>今日轻量目标</b><span>连续 ' + streak + ' 天 · ' + note + '</span></div>' +
-        '<span class="hg-freeze-badge' + (protectedNow ? ' on' : '') + '">' + badge + '</span>' +
-      '</div>' +
-      '<div class="hg-goal-pills" role="group" aria-label="每日学习时长目标">' + pills + '</div>' +
-      '<div class="hg-goal-meta"><span>今日剩余 ' + (remaining > 0 ? ('约 ' + remaining + ' 分钟') : '已清空') +
-        '</span><span>目标 ' + goalMin + ' 分钟</span></div>' +
+      '<div class="hg-goal-head"><div><b>' + label + '</b><span>今天已学 ' + elapsed + ' / ' + goal + ' 分钟</span></div>' +
+        '<button class="hg-goal-pill" data-act="opEdit">调整学习计划</button></div>' +
     '</div>';
   }
 
@@ -940,19 +923,18 @@
   // questions the user has never met in a recorded session.
   function microGrammarQuestions(level, count) {
     count = count || 5;
-    var pool = D.questionsOfLevel(level);
+    var pool = gateQuizQuestions(D.questionsOfLevel(level), 'micro', level);
     var wrongIds = {}, seenIds = {};
     (state.wrong || []).forEach(function (w) {
       if (w && w.id != null) wrongIds[String(w.id)] = 1;
     });
     (state.history || []).forEach(function (h) {
-      (h.qids || []).forEach(function (id) {
+      (h && Array.isArray(h.qids) ? h.qids : []).forEach(function (id) {
         if (id != null) seenIds[String(id)] = 1;
       });
     });
     var weak = [], fresh = [], rest = [];
     pool.forEach(function (q) {
-      if (!q || q.i == null) return;
       var key = String(q.i);
       if (wrongIds[key]) weak.push(q);
       else if (!seenIds[key]) fresh.push(q);
@@ -982,19 +964,15 @@
     return LEVEL_RANK.hasOwnProperty(key) ? LEVEL_RANK[key] : -1;
   }
 
-  function isMicroSafeQuestion(q) {
-    return !!q && q.t !== 'star' && q.t !== 'order';
-  }
-
   function gateQuizQuestions(list, practiceKind, level) {
-    var targetRank = levelRank(level);
-    var strictMicro = practiceKind === 'micro';
-    if (strictMicro && targetRank < 0) return [];
-    var seen = {};
+    var quiz = global.YQ_QUIZ;
+    if (!quiz || typeof quiz.isEligiblePracticeQuestion !== 'function') return [];
+    if (practiceKind === 'micro' && levelRank(level) < 0) return [];
+    var seen = Object.create(null);
     var out = [];
     (list || []).forEach(function (q) {
       if (!q || q.i == null || seen[String(q.i)]) return;
-      if (!global.YQ_QUIZ.withinLevel(q, level) || (strictMicro && !isMicroSafeQuestion(q))) return;
+      if (!quiz.isEligiblePracticeQuestion(q, practiceKind) || !quiz.withinLevel(q, level)) return;
       seen[String(q.i)] = 1;
       out.push(q);
     });
@@ -1301,7 +1279,7 @@
     }
     if (!stage) {
       try {
-        var profile = JSON.parse(localStorage.getItem('yq_progress_v1') || '{}');
+        var profile = JSON.parse(global.YQ_ARCHIVE.current('yq_progress_v1') || '{}');
         var stored = profile.stageConfirmed !== false || profile.lastStageUpdated > 0 ? profile.startStage : '';
         stage = /^[0-5]$/.test(stored) ? STAGES[Number(stored)].id : stored;
       } catch (e) {}
@@ -2077,17 +2055,16 @@
       '</div>';
     } else if (allDone) {
       launch = '<div class="quest-launch-box">' +
-        '<div class="quest-cleared">今日任务已全部清空，底子又厚了一层。</div>' +
-        '<button type="button" class="btn primary quest-launch done-launch" data-act="goto" data-to="/learn">🎉 今日 ' +
-          total + ' 项任务全部达成！去五十音/词库自由加练 →</button>' +
+        '<div class="quest-cleared">这组 ' + total + ' 项练习都做完了。</div>' +
+        '<button type="button" class="btn primary quest-launch done-launch" data-act="goto" data-to="/learn">去五十音或词库加练 →</button>' +
       '</div>';
     }
     return '<section class="card stage-plan-card" data-guide="daily-plan">' +
       '<header class="stage-plan-head">' +
-        '<div><span class="stage-plan-kicker">今日任务</span><h2>今日学习任务</h2></div>' +
+        '<div><span class="stage-plan-kicker">练习清单</span><h2>当前阶段练习</h2></div>' +
         (meta ? '<span class="stage-plan-meta">' + esc(meta) + '</span>' : '') +
       '</header>' +
-      dailyGoalStrip(plan) +
+      dailyGoalStrip() +
       '<div class="daily-stage-banner">' +
         '<div><b>' + esc((plan && plan.stageLabel) || '') + '</b>' +
           '<span>' + esc((plan && plan.summary) || '') + '</span></div>' +
@@ -2111,14 +2088,14 @@
   };
 
   var S0_CAMPAIGN = [
-    { id: 's0-01', title: 'あ行（元音与9键十字法则）', hira: 'あいうえお', flick: 'a', group: 'seion', kind: 'base' },
-    { id: 's0-02', title: 'か行（清音与左/上/右/下滑）', hira: 'かきくけこ', flick: 'ka', group: 'seion', kind: 'base' },
-    { id: 's0-03', title: 'さ・た行（し/ち/つ特殊音）', hira: 'さしすせそたちつてと', flick: 'sa', group: 'seion', kind: 'base' },
-    { id: 's0-04', title: 'な・は行', hira: 'なにぬねのはひふへほ', flick: 'na', group: 'seion', kind: 'base' },
-    { id: 's0-05', title: 'ま・や行', hira: 'まみむめもやゆよ', flick: 'ma', group: 'seion', kind: 'base' },
-    { id: 's0-06', title: 'ら・わ・ん行', hira: 'らりるれろわをん', flick: 'ra', group: 'seion', kind: 'base' },
-    { id: 's0-07', title: '浊音・半浊音与「゛゜」键', hira: 'がぎぐげござじずぜぞだぢづでどばびぶべぼぱぴぷぺぽ', flick: 'dakuon', group: 'dakuon', kind: 'dakuon' },
-    { id: 's0-08', title: '拗音・促音：小ゃゅょ连读，小っ停一拍', hira: 'ゃゅょっ', flick: 'yoon', group: 'yoon', kind: 'yoon' }
+    { id: 's0-01', title: 'あ行（元音与9键十字法则）', hira: 'あいうえお', group: 'seion', kind: 'base' },
+    { id: 's0-02', title: 'か行（清音与左/上/右/下滑）', hira: 'かきくけこ', group: 'seion', kind: 'base' },
+    { id: 's0-03', title: 'さ・た行（し/ち/つ特殊音）', hira: 'さしすせそたちつてと', group: 'seion', kind: 'base' },
+    { id: 's0-04', title: 'な・は行', hira: 'なにぬねのはひふへほ', group: 'seion', kind: 'base' },
+    { id: 's0-05', title: 'ま・や行', hira: 'まみむめもやゆよ', group: 'seion', kind: 'base' },
+    { id: 's0-06', title: 'ら・わ・ん行', hira: 'らりるれろわをん', group: 'seion', kind: 'base' },
+    { id: 's0-07', title: '浊音・半浊音与「゛゜」键', hira: 'がぎぐげござじずぜぞだぢづでどばびぶべぼぱぴぷぺぽ', group: 'dakuon', kind: 'dakuon' },
+    { id: 's0-08', title: '拗音・促音：小ゃゅょ连读，小っ停一拍', hira: 'ゃゅょっ', group: 'yoon', kind: 'yoon' }
   ];
 
   function currentCampaignStage() {
@@ -2131,7 +2108,7 @@
   function cpWriteFlag(key) {
     if (!key) return false;
     try {
-      localStorage.setItem(key, '1');
+      global.YQ_ARCHIVE.put(key, '1');
       return true;
     } catch (e) { return false; }
   }
@@ -2143,29 +2120,39 @@
     var key = campaignActiveCtx && campaignActiveCtx.key;
     return key && key.indexOf('yq_unit_words_') === 0 ? key.slice('yq_unit_words_'.length) : '';
   };
+  YQ.dailyCampaign=function(kind,id){
+    var ctx=campaignActiveCtx;
+    return !!ctx&&(ctx.kind===kind||kind==='words'&&ctx.kind==='s0words')&&
+      (!id||ctx.key==='yq_unit_'+kind+'_'+id);
+  };
+  // flick.js owns grading: only its real stepSuccess callback reports mainline
+  // steps to YQ.Daily (commit + safe boundary), and finishLesson alone settles
+  // the last step via completeCampaignNode. No DOM observer here — text
+  // mutations also fire on lesson switches and redraws, faking completions.
   function cpMark(key, kind) {
+    if(key&&YQ.Daily)YQ.Daily.begin();
     campaignActiveCtx = key ? { key: key, kind: kind || '' } : null;
     campaignCompletedKey = null;
   }
 
-  // Official completion API. Drill modules call this ONLY when the learner
-  // genuinely finishes the node. `kindOrKey` may be the exact flag key or a
-  // node kind ('kana' / 'flick' / 'words' / 's0words' / 'quiz' / 'lesson');
-  // 'words' and 's0words' are treated as the same family. A replay of an
-  // already-cleared node writes the flag again but queues NO celebration, so
-  // the Stage Clear modal + SFX can never spam on repeated clears.
-  YQ.completeCampaignNode = function (kindOrKey) {
-    if (!campaignActiveCtx || !campaignActiveCtx.key) return false;
-    var req = String(kindOrKey || '');
-    if (req) {
-      var matchKey = (req === campaignActiveCtx.key);
-      var matchKind = (req === campaignActiveCtx.kind) ||
-        ((req === 'words' || req === 's0words') && (campaignActiveCtx.kind === 'words' || campaignActiveCtx.kind === 's0words'));
-      if (!matchKey && !matchKind) return false;
+  // A grade belongs to the exact node that created the exercise. Merely
+  // matching the activity kind lets a stale page clear a different lesson.
+  YQ.completeCampaignNode = function (key) {
+    if (!key || !campaignActiveCtx || campaignActiveCtx.key !== key) return false;
+    if(YQ.Daily&&campaignActiveCtx.kind==='flick'){
+      var sub=document.getElementById('fk-finish-sub'),target=document.getElementById('fk-target');
+      var recap=YQ.Daily.checkpoint('练过滑行输入 · '+(target?target.textContent:'本关假名'));
+      if(sub)sub.insertAdjacentHTML('afterend',recap);
     }
-    var key = campaignActiveCtx.key;
     var alreadyDone = campaignNodeDone(key);
     if (!alreadyDone && !cpWriteFlag(key)) {
+      var completed=campaignActiveCtx;
+      if(YQ.Daily)YQ.Daily.defer(key,function(){
+        if(!cpReadFlag(key)&&!cpWriteFlag(key))return false;
+        // A delayed retry may run after the learner has started another node.
+        if(campaignActiveCtx===completed)campaignActiveCtx=null;
+        return true;
+      });
       YQ.toast('进度保存失败，请重试');
       return false;
     }
@@ -2177,6 +2164,7 @@
 
   // Abort an in-progress node cleanly (no flag write, no celebration).
   YQ.cancelCampaignNode = function () {
+    if(campaignActiveCtx&&YQ.Daily)YQ.Daily.stop();
     campaignActiveCtx = null;
     campaignCompletedKey = null;
   };
@@ -2251,7 +2239,6 @@
           title: src.title,
           unitCode: '',
           hira: src.hira,
-          flick: src.flick,
           group: src.group,
           kind: src.kind,
           words: words,
@@ -2445,38 +2432,11 @@
     YQ.go('/kana-drill?mode=sync');
   }
 
-  // Map every S0 campaign flick key to a lesson id that flick.js actually
-  // knows (LESSON_ALIASES: a / ka / sata / dakuon / petal / words). Rows that
-  // flick.js teaches inside the mixed 'sata' drill (sa/ta/na/ha/ma/ya/ra/wa)
-  // and the small-kana 'yoon' unit (covered by the dakuon drill) are aliased
-  // here so a campaign launch can NEVER resolve to null and bounce to /home.
-  var CP_FLICK_LESSON_MAP = {
-    'a': 'a', 'ka': 'ka',
-    'sa': 'sata', 'ta': 'sata', 'na': 'sata', 'ha': 'sata',
-    'ma': 'sata', 'ya': 'sata', 'ra': 'sata', 'wa': 'sata',
-    'sata': 'sata', 'seion': 'sata', 'clear': 'sata',
-    'dakuon': 'dakuon', 'dakuten': 'dakuon', 'daku': 'dakuon', 'voiced': 'dakuon',
-    'yoon': 'dakuon', 'small': 'dakuon',
-    'petal': 'petal', 'blind': 'petal',
-    'words': 'words', 'word': 'words', 'real': 'words',
-    's0-01': 'a', 's0-02': 'ka', 's0-03': 'sata', 's0-04': 'sata',
-    's0-05': 'sata', 's0-06': 'sata', 's0-07': 'dakuon', 's0-08': 'dakuon'
-  };
-
-  function cpFlickLessonKey(unit) {
-    var raw = String((unit && (unit.flick || unit.id)) || '').toLowerCase();
-    if (CP_FLICK_LESSON_MAP[raw]) return CP_FLICK_LESSON_MAP[raw];
-    var id = String((unit && unit.id) || '').toLowerCase();
-    if (CP_FLICK_LESSON_MAP[id]) return CP_FLICK_LESSON_MAP[id];
-    // Unknown key: fall back to the first lesson rather than a dead route.
-    return 'a';
-  }
-
   function startCampaignFlick(unit) {
-    if (!unit) return;
-    cpMark('yq_unit_flick_' + unit.id, 'flick');
-    var key = cpFlickLessonKey(unit);
-    try { localStorage.setItem('yq_flick_lesson', key); } catch (e) { /* storage full */ }
+    if (!unit || unit.stage !== 'S0') return;
+    // flick.js resolves the S0 id directly, including the row's starting offset.
+    var key = unit.id;
+    cpMark('yq_unit_flick_' + key, 'flick');
     var flick = global.YQ_FLICK;
     if (flick && typeof flick.startLesson === 'function') {
       try { if (flick.startLesson(key)) return; } catch (e2) { /* fall through */ }
@@ -2489,20 +2449,22 @@
     YQ.go('/flick-drill?lesson=' + encodeURIComponent(key));
   }
 
-  function startCampaignWordsQuiz(words, title, level) {
+  function startCampaignWordsQuiz(words, title, level, campaignId) {
     if (!global.YQ_QUIZ || typeof global.YQ_QUIZ.startDrill !== 'function') return false;
-    var pool = words || [];
-    var picks = (words || []).filter(function (v) { return v && v.w && v.m; }).slice(0, 5);
-    if (!picks.length) return false;
+    function meaning(v) { return String(v.m || '').split('；')[0].trim(); }
+    var picks = (words || []).filter(function (v) { return v && v.w && meaning(v); });
+    var pool = Array.from(new Set(picks.map(meaning)));
+    if (pool.length < 2) return false;
     var questions = picks.map(function (v) {
-      var others = YQ.sample(pool.filter(function (x) { return x.m !== v.m; }), 3);
-      var options = YQ.shuffle([v.m].concat(others.map(function (o) { return o.m; })));
+      var answer = meaning(v);
+      var others = YQ.sample(pool.filter(function (m) { return m !== answer; }), 3);
+      var options = YQ.shuffle([answer].concat(others));
       return {
         drill: true,
         head: v.w,
         hint: (v.r || '') + ' · 选择正确的中文意思',
-        options: options.map(function (m) { return String(m).split('；')[0]; }),
-        answer: options.indexOf(v.m),
+        options: options,
+        answer: options.indexOf(answer),
         explain: v.w + '（' + (v.r || '') + '）：' + v.m,
         speak: v.w,
         reading: v.r || '',
@@ -2511,11 +2473,11 @@
       };
     });
     return !!global.YQ_QUIZ.startDrill({
-      title: title || '本课生词拼打',
+      title: title || '本课词义练习',
       subtitle: (level || 'N5') + ' · ' + questions.length + ' 词',
       questions: questions,
       level: level || 'N5',
-      mode: 'campaignWords'
+      mode: 'campaignWords', campaignId: campaignId
     });
   }
 
@@ -2527,11 +2489,11 @@
     var wd = global.YQ && global.YQ.WordDrills;
     if (wd && typeof wd.openTiles === 'function' && words.length) {
       try {
-        wd.openTiles({ level: unit.stage === 'S0' ? 'N5' : (unit.stage || 'N5'), words: words, title: unit.title || '' });
-        return;
+        if (wd.openTiles({ level: unit.stage === 'S0' ? 'N5' : (unit.stage || 'N5'), words: words, title: unit.title || '', campaignId: unit.id })) return;
       } catch (e) { /* fall through */ }
     }
-    if (startCampaignWordsQuiz(words, unit.title, 'N5')) return;
+    if (startCampaignWordsQuiz(words, unit.title, 'N5', unit.id)) return;
+    YQ.cancelCampaignNode();
     YQ.toast('本单元暂无词汇练习');
   }
 
@@ -2542,10 +2504,10 @@
     var wd = global.YQ && global.YQ.WordDrills;
     if (wd && typeof wd.openTiles === 'function' && words.length) {
       try {
-        if (wd.openTiles({ level: unit.lesson.lv || 'N5', words: words, title: unit.lesson.t || '' })) return true;
+        if (wd.openTiles({ level: unit.lesson.lv || 'N5', words: words, title: unit.lesson.t || '', campaignId: unit.lesson.i })) return true;
       } catch (e) { /* fall through */ }
     }
-    if (startCampaignWordsQuiz(words, (unit.lesson.t || '') + ' · 生词拼打', unit.lesson.lv || 'N5')) return true;
+    if (startCampaignWordsQuiz(words, (unit.lesson.t || '') + ' · 词义练习', unit.lesson.lv || 'N5', unit.lesson.i)) return true;
     YQ.cancelCampaignNode();
     return false;
   }
@@ -2678,6 +2640,7 @@
   // a real cpNode button, so taps behave exactly like the full roadmap.
 
   function home() {
+    if(YQ.Daily)YQ.Daily.leave();
     ensureScreensMicroStyles();
     // A campaign node was GENUINELY completed elsewhere (completeCampaignNode
     // already wrote its flag): consume the queued key once so the after-render
@@ -2710,6 +2673,7 @@
   // Full campaign roadmap (#/roadmap): the complete vertical tactical map
   // that used to live on /home, with a sticky back bar on top.
   function renderRoadmap() {
+    if(YQ.Daily)YQ.Daily.leave();
     ensureScreensMicroStyles();
     // A genuine completion may queue a key even when the learner lands on
     // /roadmap instead of /home: persist it cleanly, but never auto-complete
@@ -3532,8 +3496,8 @@
         '<button type="button" class="btn primary hg-micro-cta" data-act="wordsMicro5">▶ 开始今日微背词 · 5 词</button>' +
       '</section>';
       var microModes = '<div class="hg-drill-grid cols-2" data-guide="word-modes">' +
-        '<button type="button" class="hg-drill-card" data-word-mode="tiles"><em>01</em><b>字块拼词</b><span>拆假名拼真词</span></button>' +
-        '<button type="button" class="hg-drill-card" data-word-mode="quick"><em>02</em><b>快刷词卡</b><span>三档自评过词</span></button>' +
+        '<button type="button" class="hg-drill-card" data-word-mode="tiles"><em>01</em><b>看义默写</b><span>看中文拼读音</span></button>' +
+        '<button type="button" class="hg-drill-card" data-word-mode="quick"><em>02</em><b>辨义拼写</b><span>先选词义再拼读音</span></button>' +
       '</div>';
       return {
         html: '<div class="pad">' + tabs + microHero + microModes + '</div>',
@@ -3955,7 +3919,7 @@
   }
 
   function lessonDone(id) {
-    return !!(state.lessons && state.lessons[id]) || campaignNodeDone('yq_unit_lesson_' + id) ||
+    return !!(state.lessons && global.YQ_ARCHIVE.isCompleted(state.lessons[id])) || campaignNodeDone('yq_unit_lesson_' + id) ||
       !!(YQ.Progress && YQ.Progress.isLessonDone && YQ.Progress.isLessonDone(id));
   }
 
@@ -4181,9 +4145,9 @@
   }
 
   function lessonTopBar(isMicro) {
-    var backLabel = '← 返回' + (YQ.prevLabel ? YQ.prevLabel('系统课') : '系统课');
+    var backTarget = YQ.prevLabel ? YQ.prevLabel('系统课') : '系统课';
     return '<div class="ls-topbar">' +
-      '<button type="button" class="back-btn" data-act="lessonBack">' + esc(backLabel) + '</button>' +
+      '<button type="button" class="back-btn" data-act="lessonBack" aria-label="' + esc('← 返回' + backTarget) + '">← 返回<span>' + esc(backTarget) + '</span></button>' +
       '<div class="ls-top-actions">' +
         '<button type="button" class="btn ghost xs ls-aid-btn" data-act="cycleLessonAid" aria-label="切换注音方式">' +
           esc(lessonAidLabel()) + '</button>' +
@@ -4205,6 +4169,10 @@
       '<div class="ls-progress-meta"><span>第 ' + (index + 1) + ' / ' + total +
         ' 张</span><span>微卡片闯关 · 约 3 分钟</span></div>' +
     '</div>';
+  }
+
+  function lessonChecksLocked(checks) {
+    return checks.every(function (chk) { return !!lessonMicro.answers[chk.id]; });
   }
 
   function lessonCheckHtml(chk, idx) {
@@ -4266,7 +4234,7 @@
           '</span><span>' + esc(l.tag || '') + '</span></div>' +
         (l.shinbiao ? '<span class="lmc-shinbiao">' + esc(l.shinbiao) + '</span>' : '') +
         (l.guideTip ? '<div class="lmc-guide-tip">' + esc(l.guideTip) + '</div>' : '') +
-        (introWords ? '<div class="lmc-ex-label">先读这些词，再听下面的例句</div>' + introWords : '') +
+        (introWords ? '<div class="lmc-ex-label">' + (YQ.Coach && YQ.Coach.quiet() ? '先读这些词，再看下面的例句' : '先读这些词，再听下面的例句') + '</div>' + introWords : '') +
         lessonFormulaHtml(l) +
         (card.goal ? '<div class="lmc-goal"><b>本课核心收获</b><span>' + esc(card.goal) + '</span></div>' : '') +
         introEx +
@@ -4302,15 +4270,12 @@
       '</section>';
     }
 
-    var primaryCta = '<button type="button" class="btn primary" data-act="lessonMicroComplete">完成本课并进入下一项 →</button>';
-    var finishNote = '点击完成后保存进度，继续本课练习。';
     return '<section class="lesson-micro-card ls-finish" data-card="final">' +
-      '<span class="lmc-kicker">完课结算</span>' +
-      '<h2>✓ 本课微卡片通关</h2>' +
-      '<p>' + finishNote + '</p>' +
+      '<span class="lmc-kicker">课程小结</span>' +
+      '<h2>本课回顾</h2>' +
+      '<p>点击下方「完成本课」保存进度，或返回上一张复习。</p>' +
       '<div class="lmc-pills"><span>' + esc(l.t) + '</span><span>约 3 分钟</span></div>' +
       '<div class="lmc-actions">' +
-        primaryCta +
         '<button type="button" class="btn ghost" data-act="lessonMicroDrill" data-id="' +
           esc(l.i) + '">' + esc(MICRO_PRACTICE_LABEL) + ' · 本课练习 →</button>' +
       '</div>' +
@@ -4323,7 +4288,7 @@
       '<button type="button" class="btn ghost" data-act="lessonCardGo" data-d="-1"' +
         (index <= 0 ? ' disabled' : '') + '>← 上一张</button>' +
       (last
-        ? '<button type="button" class="btn primary" data-act="lessonMicroComplete">完成通关 ✓</button>'
+        ? '<button type="button" class="btn primary" data-act="lessonMicroComplete">完成本课 →</button>'
         : '<button type="button" class="btn primary" data-act="lessonCardGo" data-d="1">下一张 →</button>') +
     '</div>';
   }
@@ -4337,7 +4302,7 @@
     state.lessons[l.i] = 1;
     try {
       if (!alreadyDone) YQ.recordStudy(0, 0);
-      if (!YQ.save(true)) throw new Error('Lesson progress could not be saved');
+      if (!YQ.save(true,true)) throw new Error('Lesson progress could not be saved');
     } catch (e) {
       if (previousFlag) state.lessons[l.i] = previousFlag;
       else delete state.lessons[l.i];
@@ -4345,7 +4310,8 @@
       YQ.toast('进度保存失败，请重试');
       return false;
     }
-    cpWriteFlag('yq_unit_lesson_' + l.i);
+    var mirror='yq_unit_lesson_'+l.i;
+    if(!cpWriteFlag(mirror)&&YQ.Daily)YQ.Daily.defer(mirror,function(){return cpWriteFlag(mirror);});
     if (campaignActiveCtx && campaignActiveCtx.key === 'yq_unit_lesson_' + l.i) YQ.cancelCampaignNode();
     if (alreadyDone) return true;
     var res = null;
@@ -4369,7 +4335,14 @@
     if (!l) return '<div class="pad"><div class="card">没有找到这一课</div></div>';
 
     ensureLessonMicro(l);
+    lessonMicro.handoff=false;
     var micro = lessonMicro.view !== 'full';
+    if (YQ.Daily && YQ.dailyCampaign('lesson', l.i)) {
+      var current = lessonMicro.deck[lessonMicro.index];
+      if (micro && (current.type === 'final' || current.type === 'check' && lessonChecksLocked(current.checks))) {
+        YQ.Daily.stop();
+      } else YQ.Daily.begin();
+    }
     var done = lessonDone(l.i);
     var level = l.lv === 'S0' ? 'N5' : (l.lv || 'N5');
     var gq = l.gSearch || l.tag || '';
@@ -4580,7 +4553,7 @@
         renderPracticeInheritCard() +
         tabs + body +
         '<div class="hg-exam-row">' +
-          '<div><b>模拟考 · 大练习</b><span>' + esc(BIG_PRACTICE_LABEL) + ' · ' + esc(examLevel) + ' 及以下 · 20 题</span></div>' +
+          '<div><b>模拟考 · 大练习</b><span>' + esc(BIG_PRACTICE_LABEL) + ' · ' + esc(examLevel) + ' 及以下 · 最多 20 题</span></div>' +
           '<button type="button" class="btn ghost sm" data-act="practiceExam">开始模拟考</button>' +
         '</div>' +
       '</div>' +
@@ -4863,7 +4836,7 @@
     var lessonTotal = statNum('lessons', 30);
     return '<div class="pad">' +
       '<button class="back-btn" data-act="back" data-fallback="/me">← 返回' + esc(YQ.prevLabel('我的')) + '</button>' +
-      pageHead('关于', 'YAKIQUIZ // v0.2.1') +
+      pageHead('关于', 'YAKIQUIZ // v0.3.0') +
       '<section class="card">' +
         '<div class="card-title">这是什么</div>' +
         '<p class="about-p">YakiQuiz 把主线、随课回想和针对性练习串在一起，覆盖从五十音到 N1 的内容：五十音、' +
@@ -5570,7 +5543,11 @@
 
   YQ.action('lessonDone', function (el) {
     var id = el.getAttribute('data-id');
-    if (markLessonComplete(findLessonById(id))) YQ.render();
+    var l=findLessonById(id),daily=YQ.Daily&&YQ.dailyCampaign('lesson',id);
+    if(markLessonComplete(l)){
+      YQ.render();
+      if(daily){YQ.Daily.begin();YQ.Daily.boundary('学完 · '+l.t,null,true);}
+    }
   });
 
   YQ.action('lessonQuiz', function (el) {
@@ -5770,21 +5747,25 @@
   YQ.action('openHistory', function (el) {
     var id = el.getAttribute('data-id');
     var h = null;
-    state.history.forEach(function (x) { if (x.id === id) h = x; });
-    if (!h) return;
-    var qmap = {};
+    state.history.forEach(function (x) { if (x && String(x.id) === id) h = x; });
+    if (!h || !Array.isArray(h.qids) || !Array.isArray(h.answers)) {
+      YQ.toast('题目数据缺失'); return;
+    }
+    var qmap = Object.create(null), details = [];
     D.questions.forEach(function (q) { qmap[q.i] = q; });
-    var questions = h.qids.map(function (qid) { return qmap[qid]; }).filter(Boolean);
-    if (!questions.length) { YQ.toast('题目数据缺失'); return; }
-    var details = questions.map(function (q, i) {
+    // A removed question must not shift every subsequent answer by one.
+    h.qids.forEach(function (qid, i) {
+      var q = qmap[qid];
+      if (!q || i >= h.answers.length) return;
       var ans = h.answers[i];
-      var ok = YQ_QUIZ.isCorrect(q, ans);
-      return { q: q, ans: ans, ok: ok };
+      details.push({ q: q, ans: ans, ok: YQ_QUIZ.isCorrect(q, ans) });
     });
+    if (!details.length) { YQ.toast('题目数据缺失'); return; }
+    if (details.length !== h.qids.length) YQ.toast('部分旧题缺失，保留原成绩');
     // 用只读结果视图展示
     YQ_QUIZ.showHistory({
       id: h.id, at: h.at, title: h.title, subtitle: h.subtitle, level: h.level,
-      total: h.total, correct: h.correct, details: details
+      total: h.total, correct: h.correct, details: details, unitId: h.unitId, practiceKind: h.practiceKind
     });
   });
 
@@ -5865,7 +5846,7 @@
   YQ.action('resetAll', function () {
     YQ.confirm('重置学习数据？', '进度、错题本、单词本、练习记录都会被清空，且无法恢复。', '重置').then(function (ok) {
       if (!ok) return;
-      YQ.reset();
+      if (YQ.reset() === false) return;
       campaignStagePick = '';
       campaignActiveCtx = null;
       campaignCompletedKey = null;
@@ -6020,13 +6001,11 @@
     var unitId = el.getAttribute('data-unit') || '';
     var lessonId = el.getAttribute('data-lesson') || '';
     cpDismissClearOverlay();
-    if (YQ.Foundation && (kind==='kana'||kind==='lesson')) {
-      var stage=currentCampaignStage();
-      var part=YQ.Foundation.suggest(stage,{id:unitId});
-      if (part) {
-        YQ.Foundation.lesson(part,function(){cpLaunchNode(kind,unitId,lessonId);});
-        return;
-      }
+    var unit=findCampaignUnit(unitId);
+    var node=unit&&unit.nodes.find(function(n){return n.kind===kind;});
+    if(node&&YQ.Daily){
+      YQ.Daily.start(currentCampaignStage(),unit,node,false,function(){cpLaunchNode(kind,unitId,lessonId);});
+      return;
     }
     cpLaunchNode(kind, unitId, lessonId);
   });
@@ -6078,13 +6057,9 @@
     var stage = el && el.getAttribute ? el.getAttribute('data-v') : '';
     if (!/^(S0|N[1-5])$/.test(stage)) return;
     var P = YQ.Progress;
-    var ok = false;
-    if (P && typeof P.setStartStage === 'function') {
-      try { ok = P.setStartStage(stage); } catch (e) { ok = false; }
-    }
-    if (!ok) {
-      state.settings.startStage = stage;
-      YQ.save();
+    if (!P || !P.setStartStage(stage)) {
+      YQ.toast('起点还没有保存，请重试');
+      return;
     }
     campaignStagePick = stage;
     YQ.closeSheet();
@@ -6110,7 +6085,7 @@
       return;
     }
     var level = info.stage;
-    var questions = gateQuizQuestions(microGrammarQuestions(level, 12), 'micro', level).slice(0, 5);
+    var questions = microGrammarQuestions(level, 5);
     if (!questions.length) {
       YQ.toast('这个级别的题库暂时没有题目');
       return;
@@ -6121,7 +6096,7 @@
     }
     global.YQ_QUIZ.startGrammar({
       title: level + ' 微刷 · 再来一局',
-      subtitle: MICRO_PRACTICE_LABEL + ' · 5 题 · 约 2 分钟',
+      subtitle: MICRO_PRACTICE_LABEL + ' · ' + questions.length + ' 题 · 约 2 分钟',
       questions: questions,
       level: level,
       mode: 'micro',
@@ -6172,7 +6147,7 @@
 
   YQ.action('practiceMicro5', function () {
     var level = practiceMicroLevelValue();
-    var chosen = gateQuizQuestions(microGrammarQuestions(level, 12), 'micro', level).slice(0, 5);
+    var chosen = microGrammarQuestions(level, 5);
     if (!chosen.length) {
       YQ.toast('这个级别的题库暂时没有题目');
       return;
@@ -6183,7 +6158,7 @@
     }
     YQ_QUIZ.startGrammar({
       title: level + ' 语法微刷',
-      subtitle: MICRO_PRACTICE_LABEL + ' · 本级别及以下选择与填空 · 5 题',
+      subtitle: MICRO_PRACTICE_LABEL + ' · 本级别及以下选择与填空 · ' + chosen.length + ' 题',
       level: level,
       mode: 'micro',
       practiceKind: 'micro',
@@ -6197,6 +6172,11 @@
     // 大练习: 20-item mock exam, strictly this level or below (ordering items
     // included) — zero higher-level leaks.
     var questions = gateQuizQuestions(D.randomQuestions(level, 60), 'big', level).slice(0, 20);
+    if (questions.length < 20) {
+      // Keep the valid first draw; refill without duplicate IDs or changing level.
+      var bank = YQ.shuffle(D.questionsOfLevel(level));
+      questions = gateQuizQuestions(questions.concat(bank), 'big', level).slice(0, 20);
+    }
     if (!questions.length) {
       YQ.toast('这个级别的题库暂时没有题目');
       return;
@@ -6315,6 +6295,7 @@
   });
 
   YQ.action('lessonCardGo', function (el) {
+    if (YQ.Daily && YQ.Daily.paused()) return;
     var l = findLessonById(lessonMicro.id);
     if (!l) return;
     ensureLessonMicro(l);
@@ -6331,10 +6312,14 @@
       YQ.haptic(8);
       YQ.render();
     }
+    var card=deck[origin.index];
+    if(delta>0&&YQ.Daily&&YQ.dailyCampaign('lesson',l.i)&&card.type!=='intro'&&
+      YQ.Daily.boundary('学过 · '+(card.title||l.t),advance))return;
     advance();
   });
 
   YQ.action('lessonCheckPick', function (el) {
+    if (YQ.Daily && YQ.Daily.paused()) return;
     var checkId = el && el.getAttribute ? el.getAttribute('data-cid') : '';
     var pick = parseInt(el && el.getAttribute ? el.getAttribute('data-i') : '-1', 10);
     var l = findLessonById(lessonMicro.id);
@@ -6351,12 +6336,21 @@
     for (var c = 0; c < checks.length; c++) {
       if (checks[c].id === checkId) { chk = checks[c]; break; }
     }
-    if (!chk) return;
+    if (!chk||pick>=chk.options.length) return;
     if (lessonMicro.answers[checkId]) return;
 
     var ok = pick === chk.answer;
     lessonMicro.answers[checkId] = { pick: pick, ok: ok };
     if(chk.point) YQ.Knowledge.evidence(chk.point,ok);
+    if(YQ.Daily&&YQ.dailyCampaign('lesson',l.i)){
+      if(chk.point)YQ.recordStudy(1,ok?1:0);
+      var daily = YQ.Daily, locked = lessonChecksLocked(checks);
+      daily.commit();
+      // Check the goal while still active. A locked card stays stopped on both
+      // Continue and dismissal; a remaining question on this card stays timed.
+      var outcome = '练过 · ' + (chk.ja || chk.prompt || l.t || '本课练习');
+      if (!daily.boundary(outcome, locked ? daily.stop : null) && locked) daily.stop();
+    }
 
     var wrap = document.querySelector('[data-check-wrap="' + checkId + '"]');
     if (wrap) {
@@ -6387,7 +6381,7 @@
 
     YQ.haptic(ok ? 12 : 18);
     var speakText = chk.speakText || chk.ja || '';
-    if (speakText && typeof YQ.speak === 'function') {
+    if (speakText && typeof YQ.speak === 'function' && !(YQ.Coach && YQ.Coach.quiet())) {
       YQ.speak(speakText, { user: true, isJa: true, reading: chk.rd || '', el: el });
     }
     if (!ok) YQ.toast('别急，看完解析再进下一张', 1600);
@@ -6396,15 +6390,29 @@
   YQ.action('lessonMicroComplete', function () {
     var route = YQ.current();
     var l = route && route.name === '/lesson/:id' && findLessonById(route.params.id);
-    if (!l || l.i !== lessonMicro.id || !markLessonComplete(l)) return;
-    var unit = { lesson: l };
-    if (!campaignNodeDone('yq_unit_words_' + l.i) && lessonCampaignWords(l).length && startLessonWordsNode(unit)) return;
-    if (!campaignNodeDone('yq_unit_quiz_' + l.i) && startLessonQuizNode(unit)) return;
-    continueAfterLesson(l);
+    if(!l||l.i!==lessonMicro.id||lessonMicro.handoff||YQ.Daily&&YQ.Daily.paused())return;
+    var daily=YQ.Daily&&YQ.dailyCampaign('lesson',l.i);
+    if(!markLessonComplete(l))return;
+    function next(){
+      if(lessonMicro.id!==l.i||lessonMicro.handoff)return;
+      lessonMicro.handoff=true;
+      var unit={lesson:l};
+      if(!campaignNodeDone('yq_unit_words_'+l.i)&&lessonCampaignWords(l).length&&startLessonWordsNode(unit))return;
+      if(!campaignNodeDone('yq_unit_quiz_'+l.i)&&startLessonQuizNode(unit))return;
+      continueAfterLesson(l);
+    }
+    if(daily){
+      YQ.Daily.begin();
+      if(YQ.Daily.boundary('学完 · '+l.t,next,true))return;
+    }
+    next();
   });
 
   function continueAfterLesson(l) {
     var next = nextStageLesson(l.lv);
+    if(next&&YQ.Daily&&findCampaignUnit(next.i)){
+      YQ.launchStudyNode('lesson',next.i,next.i);return;
+    }
     YQ.go(next ? '/lesson/' + encodeURIComponent(next.i) : '/roadmap', true);
   }
 

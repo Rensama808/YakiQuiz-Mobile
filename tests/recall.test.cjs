@@ -19,7 +19,7 @@ function boot(data={}, items={}) {
   ctx.window=ctx;
   ctx.YQ_DATA={vocabOfLevel:lv=>ctx.YQ_VOCAB.filter(v=>v.lv===lv)};
   vm.createContext(ctx);
-  for(const name of ['data/kana','data/lessons','data/vocab','js/srs','js/progress','js/recall','js/screens']) {
+  for(const name of ['data/kana','data/lessons','data/vocab','js/backup','js/foundation_data','js/srs','js/progress','js/recall','js/screens']) {
     let code=src(name+'.js');
     if(name==='js/screens') code=code.replace('  function s0UnitWords(unit) {','  global.units = buildCampaignUnits; global.startLesson = ensureLessonMicro;\n  function s0UnitWords(unit) {');
     vm.runInContext(code,ctx,{filename:name,timeout:3000});
@@ -57,8 +57,7 @@ console.log('OK S0 pools and dual-platform parity');
 vm.runInContext(src('js/kana_drills.js').replace(/  ensureStyles\(\);\s+patchCore\(\);[\s\S]*?  YQ\.KanaDrills = /,'  global.buildQueue=buildSyncQueue; YQ.KanaDrills = '),t.ctx,{timeout:3000});
 for (const row of units) {
   assert.equal(new Set(row.words.map(w=>w.r)).size,row.words.length);
-  t.YQ.campaignKanaRow=()=>row;
-  const qs=t.ctx.buildQueue();
+  const qs=t.ctx.buildQueue(row);
   const pool = new Set(qs.flatMap(q=>[q.pair.hira,q.pair.kata]));
   if(row.kind!=='yoon')assert.equal(qs.length,row.hira.length*2,row.id);
   for(const q of qs){
@@ -70,8 +69,10 @@ for (const row of units) {
 console.log('OK eight campaign kana decks including distractors');
 
 const starter=boot(), firstWord=units[0].words[0];
-starter.YQ.wordRecallContext=()=>'s0-01';
-vm.runInContext(src('js/word_drills.js').replace('  var session = null;', '  var session = {preset:true}; global.gradeTest=gradeWord;'),starter.ctx,{timeout:3000});
+starter.YQ.WordDrills={openTiles:opts=>!!opts.words.length};
+starter.YQ.launchStudyNode('s0words','s0-01');
+assert(starter.YQ.dailyCampaign('words','s0-01'));
+vm.runInContext(src('js/word_drills.js').replace('  var session = null;', '  var session = {preset:true,campaignId:YQ.wordRecallContext()}; global.gradeTest=gradeWord;'),starter.ctx,{timeout:3000});
 starter.ctx.gradeTest(firstWord,4);starter.srs.flush();
 const firstKey=starter.srs.vocabKey(firstWord.w,firstWord.r);
 assert.equal(starter.srs.getCard(firstKey).due,clock+day);

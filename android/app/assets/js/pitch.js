@@ -38,7 +38,9 @@
   });
   function control(){
     return '<div class="pitch-switch"><div><strong>日语音调</strong><small>东京式 · 点圈号看每拍高低</small></div><button type="button" class="switch'+(enabled()?' on':'')+'" data-act="pitchToggle" role="switch" aria-label="显示日语音调" aria-checked="'+enabled()+'"><i></i></button></div>'+
-      (enabled()?'<div class="pitch-demo">试试看　雨 '+badge('雨','あめ')+'　飴 '+badge('飴','あめ')+'　橋 '+badge('橋','はし')+'</div>':'');
+      (enabled()?'<div class="pitch-demo"><span>试试看</span>'+['雨','飴','橋'].map(function(word){
+        return '<span class="pitch-pair" lang="ja">'+word+badge(word,word==='橋'?'はし':'あめ')+'</span>';
+      }).join('')+'</div>':'');
   }
   Y.action('pitchToggle',function(el){
     var pos=g.scrollY||0;Y.state.settings.showPitch=!enabled();

@@ -8,6 +8,13 @@ on:
       - 'ios/**'
       - '.github/workflows/build-ios-ipa.yml'
       - 'android/tools/import_atlas.py'
+      - 'tools/sync_assets.py'
+      - 'android/app/assets/index.html'
+      - 'android/app/assets/js/**'
+      - 'android/app/assets/css/**'
+      - 'android/app/assets/data/**'
+      - 'android/app/assets/fonts/**'
+      - 'android/app/assets/audio/kana/**'
 
 permissions:
   contents: read
@@ -29,6 +36,10 @@ jobs:
         with:
           python-version: '3.13'
 
+      - name: Sync and verify shared WebView assets from Android
+        working-directory: .
+        run: python3 -B tools/sync_assets.py --sync
+
       - name: Import authorized teaching materials for packaging only
         working-directory: .
         run: |
@@ -38,9 +49,7 @@ jobs:
           python3 android/tools/import_atlas.py "$src"
           test ! -e ios/Resources/assets/atlas
           cp -R android/app/assets/atlas ios/Resources/assets/atlas
-          for part in index.html js css data atlas; do
-            diff -qr "android/app/assets/$part" "ios/Resources/assets/$part"
-          done
+          diff -qr android/app/assets/atlas ios/Resources/assets/atlas
 
       - name: Show Xcode & iOS SDK version
         run: |
@@ -107,8 +116,8 @@ jobs:
             -sdk iphoneos \
             -arch arm64 \
             -derivedDataPath build \
-            MARKETING_VERSION=0.2.1 \
-            CURRENT_PROJECT_VERSION=45 \
+            MARKETING_VERSION=0.3.0 \
+            CURRENT_PROJECT_VERSION=46 \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
@@ -120,8 +129,8 @@ jobs:
           APP_PATH="build/Build/Products/Release-iphoneos/YakiQuiz.app"
           test -d "$APP_PATH"
           test -f "$APP_PATH/YakiQuiz"
-          test "$(plutil -extract CFBundleShortVersionString raw "$APP_PATH/Info.plist")" = '0.2.1'
-          test "$(plutil -extract CFBundleVersion raw "$APP_PATH/Info.plist")" = '45'
+          test "$(plutil -extract CFBundleShortVersionString raw "$APP_PATH/Info.plist")" = '0.3.0'
+          test "$(plutil -extract CFBundleVersion raw "$APP_PATH/Info.plist")" = '46'
           test -s "$APP_PATH/assets/atlas/library.js"
           test -s "$APP_PATH/assets/js/update.js"
           diff -qr Resources/assets/atlas "$APP_PATH/assets/atlas"
@@ -131,16 +140,16 @@ jobs:
           plutil -p "$APP_PATH/Info.plist" | grep -q 'UILaunchStoryboardName.*LaunchScreen'
           plutil -p "$APP_PATH/Info.plist" | grep -q 'UIApplicationSceneManifest'
 
-          rm -rf Payload YakiQuiz-iOS-0.2.1.ipa
+          rm -rf Payload YakiQuiz-iOS-0.3.0.ipa
           mkdir -p Payload
           cp -R "$APP_PATH" Payload/YakiQuiz.app
-          zip -qry YakiQuiz-iOS-0.2.1.ipa Payload
-          unzip -tq YakiQuiz-iOS-0.2.1.ipa
-          shasum -a 256 YakiQuiz-iOS-0.2.1.ipa
+          zip -qry YakiQuiz-iOS-0.3.0.ipa Payload
+          unzip -tq YakiQuiz-iOS-0.3.0.ipa
+          shasum -a 256 YakiQuiz-iOS-0.3.0.ipa
 
       - name: Upload Unsigned IPA Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: YakiQuiz-iOS-0.2.1-unsigned-ipa
-          path: ios/YakiQuiz-iOS-0.2.1.ipa
+          name: YakiQuiz-iOS-0.3.0-unsigned-ipa
+          path: ios/YakiQuiz-iOS-0.3.0.ipa
           retention-days: 30

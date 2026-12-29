@@ -3206,6 +3206,7 @@
     var coreReset = YQ.reset;
     YQ.reset = function () {
       var result = coreReset.apply(YQ, arguments);
+      if (result === false) return false;
       try {
         if (global.YQ_SRS && typeof global.YQ_SRS.reset === 'function') global.YQ_SRS.reset();
       } catch (e) { /* ignore */ }

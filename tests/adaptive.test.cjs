@@ -27,7 +27,13 @@ for(const v of [high,w,{w:'山',r:'やま',m:'山',lv:'N5'}])S.rate(S.vocabKey(v
 C.word(w,'spell',false);C.word(w,'recall',true);assert.equal(C.focus(key,fixture.now).skill,'spell');assert.equal(C.pick('N5'),null);
 fixture.advance(day);assert.equal(C.pick('S0'),null);const t=C.pick('N5',{words:[w]});assert.equal(t.id,key);assert.equal(t.skill,'spell');assert.equal(C.day().answers,0);
 C.skip(key);assert.notEqual(C.pick('N5')?.id,key);C.configure(null,'daily',30,false);assert.equal(C.cap(),8);assert.equal(C.pick('N5').skill,'listen');
-C.configure(null,'daily',10,true);assert.equal(C.pick('N5').skill,'meaning');home();YQ.recordStudy=()=>{};fixture.enterCourse();const warm=ctx.YQ_QUIZ.session();assert(warm.adaptive);assert.equal(warm.questions[0].adapt.skill,'meaning');const answer={getAttribute:()=>0};actions.quizSelect(answer);actions.quizSelect(answer);assert.equal(C.day().answers,1);assert.equal(C.pick('N5'),null);assert.equal(warm.questions.length,1,'N5 should teach before testing new lesson points');actions.quizSubmit();assert.equal(launched[0],'lesson');
+C.configure(null,'daily',10,true);assert.equal(C.pick('N5').skill,'meaning');home();YQ.recordStudy=()=>{};
+fixture.enterCourse();assert.equal(launched[0],'lesson');assert(!ctx.YQ_QUIZ.session()?.adaptive,'no second preflight');
+const coachRound=C.round('N5',{id:l.i,words:[w]},{kind:'lesson'});
+const firstCoach=coachRound.next();assert(firstCoach);
+let resumed=0;
+assert(ctx.YQ_QUIZ.startDrill({title:'独立复习',level:'N5',questions:[firstCoach],adaptive:coachRound,resume(){resumed++;YQ.launchStudyNode('lesson',l.i,l.i);}}));
+const warm=ctx.YQ_QUIZ.session();assert(warm.adaptive);assert.equal(warm.questions[0].adapt.skill,'meaning');const answer={getAttribute:()=>0};actions.quizSelect(answer);actions.quizSelect(answer);assert.equal(C.day().answers,1);assert.equal(C.pick('N5'),null);assert.equal(warm.questions.length,1,'N5 should teach before testing new lesson points');actions.quizSubmit();assert.equal(resumed,1);assert.equal(launched[0],'lesson');
 // The real completion action must not navigate on failure or award the word node early.
 const current=YQ.current,save=YQ.save;let tiles;
 YQ.current=()=>({name:'/lesson/:id',params:{id:l.i}});YQ.recordStudy=()=>{};YQ.WordDrills={openTiles:o=>{tiles=o;return true;}};

@@ -194,7 +194,7 @@
     var allowed = originUnitId ? lessonBankQuestions(lesson) : null;
     var questions = enrichQuestions(spec.questions.filter(function (q) {
       return withinLevel(q, spec.level) && (!allowed || allowed.some(function (item) { return item.i === q.i && item.g === q.g; })) &&
-        (isCleanChoiceQuestion(q) || (practiceKind === 'big' && isWordOrderQuestion(q)));
+        isEligiblePracticeQuestion(q, practiceKind);
     }));
     if (!questions.length) {
       YQ.toast('没有找到可以练习的题目');
@@ -203,6 +203,7 @@
     session = {
       id: nowId(),
       kind: 'grammar',
+      correction: !!spec.correction,
       title: spec.title || '练习',
       subtitle: spec.subtitle || '',
       level: spec.level || '',
@@ -231,6 +232,10 @@
     return true;
   }
 
+  function ownsCourse() {
+    return !!(session && session.course && YQ.dailyCampaign(session.course.kind, session.course.id));
+  }
+
   function startDrill(spec) {
     spec = spec || {};
     if (!spec.questions || !spec.questions.length) {
@@ -251,7 +256,7 @@
     }
     var questions = enrichQuestions(source);
     // Only full course practice gets a review slot. The count is fixed before question 1.
-    if (YQ.Recall && spec.unitId && source.length >= 2 && (!spec.mode || spec.mode==='drill')) {
+    if (!spec.correction && YQ.Recall && spec.unitId && source.length >= 2 && (!spec.mode || spec.mode==='drill')) {
       var review = YQ.Recall.plan({lessonId:spec.unitId,excludeIds:source.map(function(q){return q.point;})});
       if (review) questions.push(enrichQuestion(review));
     }
@@ -273,13 +278,21 @@
       originSpec: null,
       result: null
     };
+    // Fallback word questions are not lesson grammar questions. Keep the two
+    // identities separate, including on corrections and when returning via Back.
+    var wordId = session.mode === 'campaignWords' ? spec.campaignId : '';
+    var kind = wordId ? 'words' : 'quiz', id = wordId || spec.unitId;
+    if (id && YQ.dailyCampaign && YQ.dailyCampaign(kind, id)) session.course = {kind:kind, id:id};
+    session.daily = !!(YQ.Daily && (spec.daily || session.course));
+    session.correction = !!spec.correction;
+    if(session.daily)YQ.Daily.begin();
     session.adaptive=spec.adaptive;
     session.resume=spec.resume;
     session.originSpec = {
       level: session.level,
       title: session.title,
       subtitle: session.subtitle,
-      unitId: spec.unitId || '', mode: session.mode
+      unitId: spec.unitId || '', campaignId: wordId || '', mode: session.mode
     };
     YQ.go('/quiz', !!spec.replace);
     return true;
@@ -309,6 +322,61 @@
   function isCleanChoiceQuestion(q) {
     if (!q || q.drill || q.t !== 'choice') return false;
     return Array.isArray(q.o) && q.o.length >= 2;
+  }
+
+  // 新练习在抽样前和 startGrammar 入口共用校验，历史回看与判分逻辑不动。
+  // 题库实测有缺 oa 的残缺 star，以及 oa 完整但与星位答案 a 冲突的 star，
+  // 放进来必然误判分；这里按公开数据契约逐题校验，绝不猜答案或改数据。
+  function hasValidChoiceAnswer(q) {
+    if (!Array.isArray(q.o) || q.o.length < 2) return false;
+    var list = Array.isArray(q.a) ? q.a : [q.a];
+    if (!list.length) return false;
+    for (var i = 0; i < list.length; i++) {
+      if (!Number.isInteger(list[i]) || list[i] < 0 || list[i] >= q.o.length) return false;
+    }
+    return q.o.every(function (opt) { return !!optText(opt).replace(/^\s+|\s+$/g, ''); });
+  }
+
+  function hasValidOrderAnswer(q) {
+    if (!Array.isArray(q.o) || q.o.length < 2) return false;
+    if (!q.o.every(function (opt) { return !!optText(opt).replace(/^\s+|\s+$/g, ''); })) return false;
+    if (q.t === 'star') {
+      // star：题干恰 4 格（3 个 [_] + 1 个 [★]）；a=[单个 0 基下标]；
+      // oa 是 0..3 的排列；星位槽 oa[position] 必须等于 a[0]。
+      if (!Array.isArray(q.oa) || q.oa.length !== 4) return false;
+      if (!Array.isArray(q.a) || q.a.length !== 1) return false;
+      var ans = q.a[0];
+      if (!Number.isInteger(ans) || ans < 0 || ans >= q.o.length) return false;
+      var seen = Object.create(null);
+      for (var i = 0; i < 4; i++) {
+        var v = q.oa[i];
+        if (!Number.isInteger(v) || v < 0 || v > 3 || seen[v]) return false;
+        seen[v] = true;
+      }
+      var tokens = String(q.s || '').match(/\[\s*★\s*\]|\[\s*[_＿]+\s*\]/g) || [];
+      if (tokens.length !== 4) return false;
+      var starPos = -1, stars = 0;
+      for (var t = 0; t < tokens.length; t++) {
+        if (tokens[t].indexOf('★') >= 0) { stars++; starPos = t; }
+      }
+      return stars === 1 && q.oa[starPos] === ans;
+    }
+    // order：a 是不重复、不越界的下标数组（词库允许多一块干扰词）。
+    var a = q.a;
+    if (!Array.isArray(a) || a.length < 2 || a.length > q.o.length) return false;
+    var used = Object.create(null);
+    for (var k = 0; k < a.length; k++) {
+      var x = a[k];
+      if (!Number.isInteger(x) || x < 0 || x >= q.o.length || used[x]) return false;
+      used[x] = true;
+    }
+    return true;
+  }
+
+  function isEligiblePracticeQuestion(q, practiceKind) {
+    if (isCleanChoiceQuestion(q)) return hasValidChoiceAnswer(q);
+    if (practiceKind === 'big' && isWordOrderQuestion(q)) return hasValidOrderAnswer(q);
+    return false;
   }
 
   function levelNumber(level) {
@@ -382,7 +450,7 @@
       if (forms.indexOf(form(g.p)) >= 0 || forms.indexOf(form(g.r)) >= 0) ids[g.i] = true;
     });
     return (D.questions || []).filter(function (q) {
-      return ids[q.g] && isCleanChoiceQuestion(q) && withinLevel(q, lesson.lv);
+      return ids[q.g] && isEligiblePracticeQuestion(q, 'micro') && withinLevel(q, lesson.lv);
     });
   }
 
@@ -1478,7 +1546,7 @@
         segBarHtml() +
       '</div>' +
       '<div class="quiz-body" id="quiz-body">' +
-        questionHtml(q, ans, session.index, total) +
+        questionHtml(q, ans, session.index, total) + (session.dailyReview||'') +
         (!q.drill && !isWordOrderQuestion(q) ? '<div class="q-speak-row">' + YQ.speechButton('speak-line', '朗读完整题干', q.s, { isJa: true, showLabel: true }) + audioPillsHtml() + '</div>' : '') +
       '</div>' +
       '<div class="quiz-foot hg-quiz-foot">' + footButtonsHtml(q, ans) + '</div>';
@@ -1497,11 +1565,6 @@
               YQ.speak(q.speak, { isKana: q.isKana, reading: q.reading, isJa: !!q.speak, el: speakEl });
             }
           }, 260);
-        }
-        if (session && session.kind === 'grammar' && session.mode !== 'exam') {
-          if (global.YQ_GUIDE && typeof global.YQ_GUIDE.maybeAutoShowDrill === 'function') {
-            setTimeout(function () { global.YQ_GUIDE.maybeAutoShowDrill('quiz-micro'); }, 450);
-          }
         }
       }
     };
@@ -1617,7 +1680,7 @@
       session.answers.push(null);
       session.locked.push(false);
       session.requeueCount = (session.requeueCount || 0) + 1;
-      try { YQ.toast('这题还没稳，再巩固一次就过关！', 2200); } catch (e) { /* ignore */ }
+      try { YQ.toast('看完解析，再试一次。', 1800); } catch (e) { /* ignore */ }
       return;
     }
     if (!session.requeued) session.requeued = {};
@@ -1632,7 +1695,7 @@
     session.answers.push(null);
     session.locked.push(false);
     session.requeueCount = (session.requeueCount || 0) + 1;
-    try { YQ.toast('错题已加入本局末尾回炉，做对才算通关', 2200); } catch (e) { /* ignore */ }
+    try { YQ.toast('这道题稍后再练。', 1800); } catch (e) { /* ignore */ }
   }
 
   function speakCurrentSentence() {
@@ -1679,8 +1742,8 @@
         }catch(err){console.warn('Continuing to lesson',err);}
       }
     }
-    if (q.recall && !session.preview) YQ.Recall.answer(q,ok);
-    if (q.point && !q._requeue && !session.preview) YQ.Knowledge.evidence(q.point,ok);
+    if (q.recall && !session.correction && !session.preview) YQ.Recall.answer(q,ok);
+    if (q.point && !q._requeue && !session.correction && !session.preview) YQ.Knowledge.evidence(q.point,ok);
     if (ok) {
       session.combo = (session.combo || 0) + 1;
       if (global.YQ_SFX && global.YQ_SFX.correct) {
@@ -1693,17 +1756,35 @@
       }
       if (!q.recall && !session.preview && !session.adaptive) requeueWrong(q, index);
     }
+    if (session.daily && (!session.course || ownsCourse())) {
+      // Persist independent answers at lock time. finish() still owns the original mastery gate.
+      if(!session.adaptive&&!q.recall&&!q._requeue&&!session.correction)YQ.recordStudy(1,ok?1:0);
+      var learned='练过 · '+(q.head||q.speak||session.title||'练习');
+      if(session.adaptive){
+        session.dailyReview=YQ.Daily.checkpoint(learned)+'<button class="op-line" data-act="quizDailyRest">先休息</button>';
+      }else{
+        YQ.Daily.commit();
+        // An incorrect last answer may have just appended a retry. With no
+        // unlocked items, only submit/finish can grant mastery and the receipt.
+        if(session.locked.indexOf(false)<0||!YQ.Daily.boundary(learned,YQ.Daily.stop))YQ.Daily.stop();
+      }
+    }
     YQ.haptic(12);
     repaint();
+    var body=document.getElementById('quiz-body');
+    if(session.dailyReview&&body)body.insertAdjacentHTML('beforeend',session.dailyReview);
     speakCurrentSentence();
     return true;
   }
 
   YQ.action('quizSelect', function (el) {
-    if (!session) return;
-    var i = parseInt(el.getAttribute('data-i'), 10);
+    if (!session || session.result || !el || (el.nodeType && !isLiveNode(el)) ||
+        (session.daily && YQ.Daily.paused())) return;
     var q = session.questions[session.index];
     if (!q || isWordOrderQuestion(q)) return;
+    var options = q.drill ? q.options : q.o;
+    var raw = el.getAttribute('data-i'), i = Number(raw);
+    if (raw == null || raw === '' || !Number.isInteger(i) || !options || i < 0 || i >= options.length) return;
     if (session.mode !== 'exam' && isCurrentLocked()) return;
     session.answers[session.index] = i;
     if (session.mode === 'exam') {
@@ -1788,14 +1869,20 @@
     commitCurrentAnswer();
   });
 
+  function syncQuestionTimer() {
+    if (!session.daily || session.adaptive || session.mode === 'exam' || (session.course && !ownsCourse())) return;
+    if (isCurrentLocked()) YQ.Daily.stop(); else YQ.Daily.begin();
+  }
+
   YQ.action('quizPrev', function () {
-    if (!session || session.index === 0) return;
+    if (!session || session.index === 0 || session.daily && YQ.Daily.paused()) return;
     session.index -= 1;
+    syncQuestionTimer();
     YQ.render();
   });
 
   YQ.action('quizNext', function () {
-    if (!session) return;
+    if (!session || session.daily && YQ.Daily.paused()) return;
     var q = session.questions[session.index];
     var ans = session.answers[session.index];
     if (session.mode !== 'exam') {
@@ -1818,6 +1905,7 @@
       }
       if (session.index >= session.questions.length - 1) return;
       session.index += 1;
+      syncQuestionTimer();
       YQ.render();
       return;
     }
@@ -1834,14 +1922,20 @@
     YQ.render();
   });
 
+  YQ.action('quizDailyRest',function(){
+    if(!session||!session.dailyReview)return;
+    session=null;YQ.Daily.leave();YQ.stopSpeak();YQ.go('/home',true);
+  });
   YQ.action('quizExit', function () {
-    YQ.confirm('退出练习？', session&&session.adaptive?'已完成的练习会保留。':'本次作答不会记录。', '退出').then(function (ok) {
-      if (!ok) return;
+    var owner=session;
+    YQ.confirm('退出练习？', session&&(session.adaptive||session.daily)?'已作答的练习会保留。':'本次作答不会记录。', '退出').then(function (ok) {
+      if (!ok||owner!==session) return;
+      if (session && session.daily && (!session.course || ownsCourse())) YQ.Daily.leave();
       var completed = !!(session && session._cpCompleted);
       if (YQ && typeof YQ.stopSpeak === 'function') {
         try { YQ.stopSpeak(); } catch (e) { /* ignore */ }
       }
-      if (!completed && global.YQ && typeof global.YQ.cancelCampaignNode === 'function') {
+      if (!completed && ownsCourse()) {
         try { global.YQ.cancelCampaignNode(); } catch (e2) { /* ignore */ }
       }
       session = null;
@@ -1850,7 +1944,7 @@
   });
 
   YQ.action('quizSubmit', function () {
-    if (!session) return;
+    if (!session||session.result||session.daily&&YQ.Daily.paused()) return;
     if (session.mode !== 'exam') {
       var q = session.questions[session.index];
       var ans = session.answers[session.index];
@@ -1866,7 +1960,8 @@
     var unanswered = session.answers.filter(function (a, i) {
       return !isAnswered(session.questions[i], a);
     }).length;
-    var doSubmit = function () { finish(); };
+    var owner=session;
+    var doSubmit = function () { if(session===owner)finish(); };
     if (unanswered > 0) {
       YQ.confirm('还有 ' + unanswered + ' 题没答', '未作答的题目会算错，确定提交吗？', '提交').then(function (ok) {
         if (ok) doSubmit();
@@ -1921,7 +2016,7 @@
       var ok = isCorrect(q, ans);
       if (ok) correct++;
       details.push({ q: q, ans: ans, ok: ok });
-      if (session.kind === 'grammar') {
+      if (session.kind === 'grammar' && !session.correction) {
         if (!ok) {
           var rec = null;
           for (var k = 0; k < state.wrong.length; k++) if (state.wrong[k].id === q.i) { rec = state.wrong[k]; break; }
@@ -1988,13 +2083,12 @@
 
     // 只有真正掌握（passed）才解锁战役节点；未通关时保留战役上下文，
     // 等「立即重练错题」全部做对后再解锁，绝不提前 complete。
-    if (passed && !session._cpCompleted && typeof YQ.completeCampaignNode === 'function') {
-      var unitId = session.originSpec && session.originSpec.unitId;
-      if (unitId) session._cpCompleted = YQ.completeCampaignNode('yq_unit_quiz_' + unitId);
-      else if (session.mode === 'campaignWords') session._cpCompleted = YQ.completeCampaignNode('words');
+    var currentCourse = ownsCourse();
+    if (passed && currentCourse && !session._cpCompleted) {
+      session._cpCompleted = YQ.completeCampaignNode('yq_unit_' + session.course.kind + '_' + session.course.id);
     }
 
-    if (session.kind === 'grammar') {
+    if (session.kind === 'grammar' && !session.correction) {
       var entry = {
         id: session.id,
         unitId: session.originSpec && session.originSpec.unitId,
@@ -2013,10 +2107,14 @@
       state.lastSession = entry;
     }
 
-    YQ.recordStudy(total, correct);
-    YQ.save(true);
-    if (global.YQ && global.YQ.Progress && global.YQ.Progress.pulseGain) {
-      global.YQ.Progress.pulseGain('grammar', { correct: correct, total: total, cleared: clearedCount });
+    if (session.daily && (!session.course || currentCourse)) {
+      session.dailySummary=YQ.Daily.checkpoint('练过 · '+(originals.length&&originals[0].q.head||session.title||'练习'));
+    }else if(!session.daily && !session.correction){
+      YQ.recordStudy(total, correct);
+      YQ.save(true);
+    }
+    if (!session.correction && session.kind === 'grammar' && YQ.Progress && YQ.Progress.pulseGain) {
+      YQ.Progress.pulseGain('grammar', { correct: correct, total: total, cleared: clearedCount });
     }
     if (passed && global.YQ_SFX && global.YQ_SFX.victory) {
       try { global.YQ_SFX.victory(); } catch (e2) { /* audio never blocks */ }
@@ -2156,13 +2254,10 @@
     var pool = raw.length ? raw.slice() :
       (D && D.QUESTIONS && D.QUESTIONS.length ? D.QUESTIONS.slice() : (D && D.questions ? D.questions.slice() : []));
     if (!pool.length && global.YQ_DATA && global.YQ_DATA.questions) pool = global.YQ_DATA.questions.slice();
-    pool = pool.filter(function (q) {
-      return q && (q.t === 'choice' || q.t === 'order' || q.t === 'star');
+    // 「再来 5 题」先筛掉排序题和无效答案，再按做过与否抽样。
+    return pool.filter(function (q) {
+      return isEligiblePracticeQuestion(q, 'micro') && withinLevel(q, level);
     });
-    if (level && level !== 'ALL') {
-      return pool.filter(function (q) { return withinLevel(q, level); });
-    }
-    return pool;
   }
 
   function shuffleList(list) {
@@ -2234,21 +2329,10 @@
       ? (session.mode === 'exam' ? '模拟考'
         : (session.practiceKind === 'big' ? '大练习 · 综合实战' : '小练习 · 随堂巩固'))
       : '';
-    var requeueBadge = '';
-    if (res.requeueTotal) {
-      if (res.requeueCleared) {
-        requeueBadge = '<div class="q-requeue-cleared">本局错题已全部回炉巩固 ✓!' +
-          '<span>原错题仍已留在错题本，隔天再刷一次更稳。</span></div>';
-      } else {
-        requeueBadge = '<div class="q-requeue-note">错题回炉 ' + (res.requeueCorrect || 0) + ' / ' +
-          res.requeueTotal + ' 已巩固 · 未巩固的错题已留在错题本</div>';
-      }
-    }
-    var retryBanner = '';
-    if (failed) {
-      retryBanner = '<div class="q-result-retry" role="status"><b>错题回炉 · 通关挑战</b>' +
-        '<span>还有 ' + unmasteredN + ' 道错题没做对。先看懂下面的题目译文与考点解析，再练一遍全部做对，立刻解锁下一关！</span></div>';
-    }
+    var requeueBadge = res.requeueTotal && res.requeueCleared
+      ? '<div class="q-requeue-cleared">这组错题已全部改对</div>' : '';
+    var retryBanner = failed
+      ? '<div class="q-result-retry" role="status">可以看完解析再练，也可以先休息。</div>' : '';
     if (resultFilter !== 'all' && resultFilter !== 'wrong' && resultFilter !== 'ok') resultFilter = 'all';
 
     function filterBtn(value, label, count) {
@@ -2281,15 +2365,15 @@
         '<button class="back-btn" data-act="resultHome">' + (failed ? '← 先回主页' : '← 返回' + YQ.esc(backTxt)) + '</button>' +
         '<div class="result-summary">' +
           '<div class="rs-main">' +
-            '<div class="rs-title">' + (failed ? '还差一点就通关！' : (wrongN === 0 ? '全部正确，太棒了！' : '完成，错题已收录')) + '</div>' +
+            '<div class="rs-title">' + (failed ? '这组先练到这里' : (session.correction ? '重练完成' : wrongN === 0 ? '全部正确！' : '这组已完成')) + '</div>' +
             '<div class="rs-sub">' + (failed
-              ? '还有 ' + unmasteredN + ' 道错题需要再练一遍，全部做对立刻解锁下一关'
+              ? '还有 ' + unmasteredN + ' 道题可以再练'
               : '正确率 ' + rate + '%' + (modeTag ? ' · ' + modeTag : '') +
-                (wrongN ? ' · ' + wrongN + ' 道错题已加入错题本' : '')) + '</div>' +
+                (session.correction ? ' · 不重复计分' : wrongN ? ' · 首次答错 ' + wrongN + ' 道' : '')) + '</div>' +
           '</div>' +
           '<div class="rs-score"><b>' + res.correct + '</b><span>/ ' + res.total + '</span></div>' +
         '</div>' +
-        requeueBadge +
+        (session.dailySummary||'') + requeueBadge +
         retryBanner +
         '<div class="seg small result-filter" role="group" aria-label="筛选答题结果">' +
           filterBtn('all', '全部', res.total) +
@@ -2302,7 +2386,7 @@
         '</div>' +
       '</div>' +
       '<div class="review-list">' + cards + '</div>' +
-      (YQ.Progress && YQ.Progress.renderHandoffCard
+      (!failed && !session.correction && session.kind === 'grammar' && YQ.Progress && YQ.Progress.renderHandoffCard
         ? YQ.Progress.renderHandoffCard('grammar', { correct: handoffCorrect, wrong: handoffWrong })
         : '') +
       ((canAgain || failed) ? '<div class="result-again-space" aria-hidden="true"></div>' : '') +
@@ -2365,7 +2449,7 @@
     // 未通关就回主页 = 放弃本次挑战：取消战役节点，避免假解锁下一关。
     // （点「立即重练错题」不会走这里，战役上下文得以保留。）
     var gaveUp = !!(session && session.result && session.result.passed === false && !session._cpCompleted);
-    if (gaveUp && global.YQ && typeof global.YQ.cancelCampaignNode === 'function') {
+    if (gaveUp && ownsCourse()) {
       try { global.YQ.cancelCampaignNode(); } catch (e2) { /* ignore */ }
     }
     session = null;
@@ -2449,8 +2533,7 @@
   });
 
   // 立即重练未掌握的错题：只带 stillUnmastered 开一局新练习。
-  // 关键：不 cancelCampaignNode —— 保留战役上下文，全部做对后 finish()
-  // 会 completeCampaignNode('quiz')，回到主页即触发 Stage Clear 庆祝。
+  // 保留原课程标识；重练只用于巩固和过关，不重复记录独立首答。
   YQ.action('quizRetryMissed', function () {
     if (!session || !session.result || session.result.passed !== false) return;
     var list = session.result.unmastered || [];
@@ -2475,7 +2558,7 @@
     var spec = session.originSpec || {};
     var level = spec.level || session.level || '';
     var unitId = spec.unitId || '';
-    var subtitle = '做对全部 ' + qs.length + ' 道错题，立刻解锁下一关';
+    var subtitle = '再练 ' + qs.length + ' 道错题';
     // 重练沿用原局的小练习 / 大练习身份（大练习的错题可以继续练单词排序）。
     var kind = session.practiceKind === 'big' ? 'big' : 'micro';
     YQ.haptic(10);
@@ -2486,7 +2569,7 @@
         questions: qs,
         level: level,
         mode: session.mode === 'exam' ? 'drill' : (session.mode || 'drill'),
-        unitId: unitId, replace: true
+        unitId: unitId, campaignId: spec.campaignId, correction: true, replace: true
       });
     } else {
       startGrammar({
@@ -2496,7 +2579,7 @@
         level: level,
         mode: 'micro',
         practiceKind: kind,
-        exactQuestions: true,
+        exactQuestions: true, correction: true,
         unitId: unitId,
         replace: true
       });
@@ -2509,7 +2592,7 @@
       YQ.toast('这次记录没有可重做的题目');
       return;
     }
-    var qs = session.questions.filter(function (q) { return q && !q._requeue; });
+    var qs = session.questions.filter(function (q) { return q && !q._requeue && !q.recall; });
     if (!qs.length) {
       YQ.toast('这次记录没有可重做的题目');
       return;
@@ -2528,9 +2611,11 @@
         }
       }
       var unitId = (session.originSpec && session.originSpec.unitId) || '';
-      startGrammar({ title: title, subtitle: subtitle, questions: qs, level: level, mode: mode, practiceKind: practiceKind, exactQuestions: true, unitId: unitId, replace: true });
+      startGrammar({ title: title, subtitle: subtitle, questions: qs, level: level, mode: mode, practiceKind: practiceKind, exactQuestions: true, correction: session.mode !== 'history', unitId: unitId, replace: true });
     } else {
-      startDrill({ title: title, subtitle: subtitle, questions: qs, level: level, mode: session.mode, unitId: (session.originSpec || {}).unitId, replace: true });
+      var spec = session.originSpec || {};
+      startDrill({ title: title, subtitle: subtitle, questions: qs, level: level, mode: session.mode,
+        unitId: spec.unitId, campaignId: spec.campaignId, correction: true, replace: true });
     }
   });
 
@@ -2573,6 +2658,7 @@
 
   global.YQ_QUIZ = {
     withinLevel: withinLevel,
+    isEligiblePracticeQuestion: isEligiblePracticeQuestion,
     lessonBankQuestions: lessonBankQuestions,
     lessonDrillQuestions: lessonDrillQuestions,
     startGrammar: startGrammar,

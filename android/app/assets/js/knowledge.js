@@ -4,7 +4,7 @@
   var Y = g.YQ, esc = Y.esc, rows = g.YQ_LESSONS || [], store = 'yq_points_v1';
   var lessons = Object.create(null), byWord = Object.create(null), byChar = Object.create(null);
   var byKana = Object.create(null), byGrammar = Object.create(null), attempts = {};
-  try { attempts = JSON.parse(g.localStorage.getItem(store)) || {}; } catch (e) {}
+  try { attempts = JSON.parse(g.YQ_ARCHIVE.current(store)) || {}; } catch (e) {}
   var forms = {わたし:'私',がくせい:'学生',かいしゃいん:'会社員',にほんじん:'日本人',せんせい:'先生',
     たなかさん:'田中さん',ともだち:'友達',だいがくせい:'大学生',だいがく:'大学',がっこう:'学校',
     としょかん:'図書館',きょうしつ:'教室',じてんしゃ:'自転車',でんしゃ:'電車',しんぶん:'新聞',
@@ -133,11 +133,12 @@
   function evidence(id,ok,alternate) {
     if (!id) return;
     var item=attempts[id]||{right:0,wrong:0};
-    if(ok)item.right++;else item.wrong++;
+    var counter=ok?'right':'wrong';
+    item[counter]=(Number(item[counter])||0)+1;
     item.last=Date.now();item.missed=!ok;
     if(Y.Coach)Y.Coach.record(id,'use',ok,alternate===true?{transfer:true}:undefined);
     attempts[id]=item;
-    try{g.localStorage.setItem(store,JSON.stringify(attempts));}catch(ignore){Y.toast('知识点记录暂未保存');}
+    g.YQ_ARCHIVE.saveJSON(store,attempts);
   }
   function weak(id){return !!(attempts[id] && attempts[id].missed);}
   // Only the first displayed example of each point is guaranteed to have been taught.
@@ -192,7 +193,7 @@
   Y.action('kpOpen',function(el){map(el.getAttribute('data-id'));});
   Y.action('kpClose',function(){Y.closeSheet();});
   Y.Knowledge={lessons:lessons,byWord:byWord,byKana:byKana,byChar:byChar,byGrammar:byGrammar,
-    reset:function(){attempts={};try{g.localStorage.removeItem(store);}catch(ignore){}},
+    reset:function(){attempts={};try{g.YQ_ARCHIVE.discard(store);}catch(ignore){}},
     practice:practice,transfer:transfer, surface:surface,ruby:ruby, evidence:evidence,weak:weak,
     button:function(id){return '<button class="btn ghost wide" data-act="kpOpen" data-id="'+esc(id)+'">本课知识链 · 查词、例句与薄弱点 ›</button>';}};
 })(window);

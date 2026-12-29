@@ -97,6 +97,7 @@
     var minutes=C.prefs().minutes,fixed=!!Y.state.settings.fixedPractice;
     if([5,10,20,30].indexOf(minutes)<0)minutes=10;
     var count=solo?{5:3,10:5,20:7,30:9}[minutes]:2;
+    if(!solo&&!fixed&&Y.Daily&&Y.Daily.info().easy)count=1;
     // An atlas-only entry with the same level label is not part of the graded book.
     function inBook(w){return w&&w.lv===book&&levels[book]&&levels[book].indexOf(w)>=0;}
     var topic=solo||stage==='S0'?[]:(unit&&unit.words||[]).map(function(w){return index[id(w)];}).filter(inBook);
@@ -130,6 +131,15 @@
     if(carry&&Math.floor(cycle/interval)%3===0)take(levels.N5,1,fresh);
     take(priority,count,fresh);
     take(pool.pending,count,fresh);
+    if(!solo&&!fixed){
+      var goal=C.prefs().goal;
+      if(goal==='daily')take(featured,1,fresh);
+      if(goal==='fun'||goal==='media'){
+        var theme=goal==='fun'?/^(音楽|旅行|映画|写真)$/:/^(映画|写真|音楽)$/;
+        take(featured.filter(function(w){return theme.test(w.w);}),count,fresh);
+      }
+      if(goal==='reading')take(topic,count,fresh);
+    }
     take(topic,1,fresh);
     if(levels[book])take(featured,count,fresh);
     take(pool.fresh,count,fresh);

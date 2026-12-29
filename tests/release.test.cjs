@@ -21,8 +21,13 @@ const next=JSON.parse(JSON.stringify(release).replaceAll('0.1.1','0.2.0'));
 check(next,'0.1.1');assert.equal(started,'v0.2.0');check(next,'0.2.0');assert.equal(started,null);
 const patch=JSON.parse(JSON.stringify(next).replaceAll('0.2.0','0.2.1'));
 check(patch,'0.2.0');assert.equal(started,'v0.2.1');check(patch,'0.2.1');assert.equal(started,null);
+const daily=JSON.parse(JSON.stringify(patch).replaceAll('0.2.1','0.3.0'));
+check(daily,'0.2.1');assert.equal(started,'v0.3.0');check(daily,'0.3.0');assert.equal(started,null);
+assert.deepEqual(latestLinks(daily).map(l=>l.url),daily.assets.slice(0,2).map(a=>a.browser_download_url));
 ctx.webkit={messageHandlers:{yqBridge:{postMessage(msg){if(msg.act==='checkRelease')id=msg.id;else iosUrl=msg.url;}}}};
 assert.match(check(release),/重新签名/);actions.openAppUpdate();assert.equal(iosUrl,base+assets[1].name);assert.equal(started,null);
+assert.match(check(daily,'0.2.1'),/重新签名/);actions.openAppUpdate();assert.equal(iosUrl,daily.assets[1].browser_download_url);
+assert.match(check(daily,'0.3.0'),/当前已是最新版/);
 (async()=>{
   assert.deepEqual(latestLinks(release).map(l=>l.url),assets.slice(0,2).map(a=>a.browser_download_url));
   assert.deepEqual(latestLinks({...release,draft:true}),[]);

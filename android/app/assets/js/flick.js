@@ -146,7 +146,7 @@
     if (!ch || !SPEAKABLE.test(ch)) return;
     if (opts && opts.speakOnKey === false) return;
     var yq = global.YQ || YQ;
-    if (!yq || typeof yq.speak !== 'function') return;
+    if (!yq || typeof yq.speak !== 'function' || (yq.Coach && yq.Coach.quiet())) return;
     if (ch==='は' && opts && opts.value===opts.target && /^(こんにちは|こんばんは)$/.test(opts.target)) ch='わ';
     try { yq.speak(ch, { isKana: true }); } catch (e) {}
   }
@@ -342,7 +342,7 @@
     '.fk-brand b{font-family:var(--font-display,"DIN Alternate",sans-serif);font-size:calc(13px * var(--fz, 1));letter-spacing:.18em;line-height:1;}',
     '.fk-brand span{font-family:var(--font-mono,monospace);font-size:calc(8.5px * var(--fz, 1));letter-spacing:.07em;color:var(--ink3,#7A7C83);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}',
     '.fk-tools{display:flex;gap:5px;flex:none;align-items:center;}',
-    '.fk-tool{border:1px solid var(--line-strong,#CFCFC8);background:var(--card,#fff);color:var(--ink2,#55585F);font-size:calc(10.5px * var(--fz, 1));font-weight:700;padding:5px 7px;letter-spacing:.03em;line-height:1.2;white-space:nowrap;}',
+    '.fk-tool{min-height:44px;min-width:44px;border:1px solid var(--line-strong,#CFCFC8);background:var(--card,#fff);color:var(--ink2,#55585F);font-size:calc(10.5px * var(--fz, 1));font-weight:700;padding:5px 7px;letter-spacing:.03em;line-height:1.2;white-space:nowrap;}',
     '.fk-tool:active{background:var(--hg-volt-bg,rgba(212,225,0,.14));border-color:var(--hg-volt,#D4E100);color:var(--ink,#18181B);}',
     '.fk-tool-submit{border-color:var(--hg-volt,#D4E100);background:var(--hg-volt,#D4E100);color:#141416;}',
     '.fk-tool-submit span{font-family:var(--font-mono,monospace);font-size:calc(9px * var(--fz, 1));}',
@@ -357,7 +357,7 @@
     '.fk-ichar{display:inline-block;padding:0 1px;color:var(--ink,#18181B);}',
     '.fk-ichar.is-pending{border-bottom:2px solid var(--hg-volt,#D4E100);animation:fkPending .7s linear forwards;}',
     '.fk-caret{display:inline-block;width:7px;height:21px;background:var(--hg-volt,#D4E100);animation:fkCaret 1s steps(2,end) infinite;flex:none;margin-left:2px;}',
-    '.fk-input-clear{flex:none;width:36px;border:0;border-left:1px solid var(--line,#E4E4DF);background:transparent;color:var(--ink3,#7A7C83);font-size:calc(17px * var(--fz, 1));line-height:1;}',
+    '.fk-input-clear{flex:none;width:44px;min-height:44px;border:0;border-left:1px solid var(--line,#E4E4DF);background:transparent;color:var(--ink3,#7A7C83);font-size:calc(17px * var(--fz, 1));line-height:1;}',
     '.fk-input-clear:active{background:var(--hg-volt-bg,rgba(212,225,0,.14));color:var(--ink,#18181B);}',
     '.fk-hint{display:flex;align-items:center;gap:7px;border-left:3px solid var(--hg-volt,#D4E100);background:var(--hg-volt-bg,rgba(212,225,0,.14));padding:6px 8px;margin-bottom:7px;font-size:calc(11px * var(--fz, 1));line-height:1.5;color:var(--ink-body,#2A2A2E);}',
     '.fk-hint[hidden]{display:none;}',
@@ -405,16 +405,17 @@
     '.fk-petal.is-empty{opacity:.22;}',
     '.fk-route{min-height:100vh;background:var(--bg,#F4F4F2);color:var(--ink,#18181B);font-family:var(--font-sans,sans-serif);padding:0 10px calc(16px + env(safe-area-inset-bottom));box-sizing:border-box;}',
     '.fk-route *{box-sizing:border-box;}',
-    '.fk-hud{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:9px;padding:9px 0;background:var(--surface-bar,rgba(250,250,248,.94));-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);border-bottom:1px solid var(--line,#E4E4DF);}',
-    '.fk-hud-back{flex:none;width:34px;height:34px;border:1px solid var(--line-strong,#CFCFC8);background:var(--card,#fff);color:var(--ink,#18181B);font-size:calc(17px * var(--fz, 1));font-weight:700;line-height:1;text-align:center;}',
+    '.fk-hud{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:9px;padding:4px 0;background:var(--surface-bar,rgba(250,250,248,.94));-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);border-bottom:1px solid var(--line,#E4E4DF);}',
+    '.fk-hud-back{flex:none;width:44px;height:44px;border:1px solid var(--line-strong,#CFCFC8);background:var(--card,#fff);color:var(--ink,#18181B);font-size:calc(17px * var(--fz, 1));font-weight:700;line-height:1;text-align:center;}',
     '.fk-hud-back:active{border-color:var(--hg-volt,#D4E100);background:var(--hg-volt-bg,rgba(212,225,0,.14));}',
     '.fk-hud-title{flex:1;min-width:0;display:flex;flex-direction:column;}',
     '.fk-hud-title small{font-family:var(--font-mono,monospace);font-size:calc(8px * var(--fz, 1));letter-spacing:.14em;color:var(--ink3,#7A7C83);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}',
     '.fk-hud-title b{font-size:calc(13px * var(--fz, 1));font-weight:700;letter-spacing:.03em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}',
     '.fk-hud-stat{flex:none;text-align:right;font-family:var(--font-display,"DIN Alternate",sans-serif);font-size:calc(15px * var(--fz, 1));font-weight:700;line-height:1;}',
     '.fk-hud-stat small{display:block;margin-top:2px;font-family:var(--font-mono,monospace);font-size:calc(7.5px * var(--fz, 1));font-weight:400;letter-spacing:.08em;color:var(--ink3,#7A7C83);}',
-    '.fk-pills{display:flex;gap:5px;overflow-x:auto;padding:8px 0 7px;scrollbar-width:none;}',
+    '.fk-pills{display:flex;gap:5px;overflow-x:auto;padding:3px 0 4px;scrollbar-width:none;}',
     '.fk-pills::-webkit-scrollbar{display:none;}',
+    '.fk-pill,.fk-hear,.fk-btn{min-height:44px;min-width:44px;}',
     '.fk-pill{flex:none;display:flex;align-items:center;gap:5px;border:1px solid var(--line,#E4E4DF);background:var(--card,#fff);color:var(--ink2,#55585F);font-size:calc(10.5px * var(--fz, 1));font-weight:700;padding:5px 8px;line-height:1.2;white-space:nowrap;}',
     '.fk-pill b{font-family:var(--font-display,"DIN Alternate",sans-serif);font-size:calc(9px * var(--fz, 1));letter-spacing:.07em;color:var(--ink3,#7A7C83);}',
     '.fk-pill.on{background:var(--hg-volt,#D4E100);border-color:var(--hg-volt,#D4E100);color:#141416;}',
@@ -1367,16 +1368,14 @@
 
   function lessonDone(id) {
     try {
-      return !!global.localStorage.getItem('yq_flick_done_' + id);
+      return !!global.YQ_ARCHIVE.current('yq_flick_done_' + id);
     } catch (e) {
       return false;
     }
   }
 
   function markLessonDone(id, data) {
-    try {
-      global.localStorage.setItem('yq_flick_done_' + id, JSON.stringify(data));
-    } catch (e) {}
+    global.YQ_ARCHIVE.saveJSON('yq_flick_done_' + id, data);
   }
 
   function doneCount() {
@@ -1522,8 +1521,8 @@
     '</div>';
   }
 
-  function lessonPageHtml(lesson) {
-    var total = stepCount(lesson);
+  function lessonPageHtml(lesson, startAt) {
+    var total = stepCount(lesson) - (startAt || 0);
     return '<div class="fk-route fk-lesson-page" id="fk-route">' +
       hudHtml('LESSON ' + lesson.no + ' // ' + lesson.kicker, lesson.title,
         '<div class="fk-hud-stat"><b id="fk-timer">00:00</b><small>TIME</small></div>', 'back') +
@@ -1666,39 +1665,14 @@
     else loadStep();
   }
 
-  // Best-effort campaign node reporting. The public contract is
-  // completeCampaignNode('flick'); if the host has not recorded the node kind
-  // (older cpMark call), fall back to the exact S0 flag key so a genuinely
-  // finished lesson still clears its node.
-  var CAMPAIGN_UNIT_BY_KEY = {
-    'a': 's0-01', '01': 's0-01', '1': 's0-01', 'l1': 's0-01', 's0-01': 's0-01',
-    'ka': 's0-02', 's0-02': 's0-02',
-    'sata': 's0-03', '02': 's0-03', '2': 's0-03', 'l2': 's0-03',
-    'sa': 's0-03', 'ta': 's0-03', 's0-03': 's0-03',
-    'na': 's0-04', 'ha': 's0-04', 's0-04': 's0-04',
-    'ma': 's0-05', 'ya': 's0-05', 's0-05': 's0-05',
-    'ra': 's0-06', 'wa': 's0-06', 'n': 's0-06', 's0-06': 's0-06',
-    'dakuon': 's0-07', 'dakuten': 's0-07', 'daku': 's0-07',
-    '03': 's0-07', '3': 's0-07', 'l3': 's0-07', 's0-07': 's0-07',
-    'yoon': 's0-08', 'youon': 's0-08', 's0-08': 's0-08'
-  };
-
-  function notifyCampaignComplete(s) {
+  // A switch within the academy does not leave the route. It must detach
+  // from the old S0 row before the new lesson can count time or issue a grade.
+  function flickOwner(entryKey) {
     var yq = global.YQ;
-    if (!yq || typeof yq.completeCampaignNode !== 'function') return false;
-    var ok = false;
-    try { ok = !!yq.completeCampaignNode('flick'); } catch (e) {}
-    if (ok) return true;
-    var keys = [s.entryKey, s.alias, s.lesson ? s.lesson.id : ''];
-    for (var i = 0; i < keys.length; i++) {
-      var k = trim(keys[i]).toLowerCase();
-      var unitId = CAMPAIGN_UNIT_BY_KEY[k];
-      if (!unitId) continue;
-      try {
-        if (yq.completeCampaignNode('yq_unit_flick_' + unitId)) return true;
-      } catch (e2) {}
-    }
-    return false;
+    if (!yq || !yq.dailyCampaign || !yq.dailyCampaign('flick')) return '';
+    if (entryKey && yq.dailyCampaign('flick', entryKey)) return entryKey;
+    yq.cancelCampaignNode();
+    return '';
   }
 
   function finishLesson() {
@@ -1721,11 +1695,9 @@
       accuracy: acc
     };
     sfx('victory');
-    markLessonDone(s.lesson.id, payload);
-    if (s.alias) markLessonDone(s.alias, payload);
-    // Genuine completion of every target in this session: report the campaign
-    // node exactly here — never on entry, lesson switch, or back.
-    notifyCampaignComplete(s);
+    // A partial row does not prove mastery of the complete academy lesson.
+    markLessonDone(s.alias || s.lesson.id, payload);
+    if (s.campaignId) global.YQ.completeCampaignNode('yq_unit_flick_' + s.campaignId);
 
     var fin = byId('fk-finish');
     if (fin) fin.hidden = false;
@@ -1735,7 +1707,7 @@
     if (subEl) {
       subEl.textContent = s.lesson.kind === 'words'
         ? '6 个真词全部输入正确。'
-        : '本课全部步骤完成。';
+        : s.alias ? '本组 ' + s.total + ' 步已完成。' : '本课全部步骤完成。';
     }
     var timeEl = byId('fk-fin-time');
     if (timeEl) timeEl.textContent = fmtTime(elapsed);
@@ -1764,7 +1736,7 @@
       doneBtn.setAttribute('data-fk-act', 'done');
     }
     var activePill = doc.querySelector('.fk-pill.on');
-    if (activePill) activePill.classList.add('is-done');
+    if (activePill && !s.alias) activePill.classList.add('is-done');
     setFeedback('CLEAR', 'ok');
     if (s.handle) s.handle.setTarget('', 'blind');
   }
@@ -1808,17 +1780,40 @@
     haptic(14);
     var step = s.steps[s.index];
     var word = stepTarget(step, s.lesson);
+    // Mainline only (a campaign flick node is active): a genuinely completed
+    // step persists the daily clock and offers the safe boundary point between
+    // steps. The last step is settled exactly once by finishLesson ->
+    // completeCampaignNode, never here. Free academy practice keeps its old
+    // behavior and never touches YQ.Daily.
+    var yq = global.YQ || YQ;
+    var daily = (yq && yq.Daily && typeof yq.dailyCampaign === 'function' &&
+      s.campaignId && yq.dailyCampaign('flick', s.campaignId)) ? yq.Daily : null;
+    if (daily) { try { daily.commit(); } catch (e) { /* saving never blocks input */ } }
+    var isLast = s.index + 1 >= s.total;
+    var delay = s.lesson.kind === 'words' ? 1350 : 430;
+    function resume() {
+      if (A === s && !s.dead && !s.done) scheduleAdvance(delay);
+    }
     if (s.lesson.kind === 'words') {
       setFeedback('✓ ' + word + ' · ' + (step.cn || ''), 'ok');
-      try {
-        var yq = global.YQ || YQ;
-        if (yq && typeof yq.speak === 'function') yq.speak(word, { isJa: true });
-      } catch (e) {}
-      scheduleAdvance(1350);
+      // Never autoplay the word while the learner study is muted.
+      var quiet = yq && yq.Coach && typeof yq.Coach.quiet === 'function' && yq.Coach.quiet();
+      if (!quiet) {
+        try {
+          if (yq && typeof yq.speak === 'function') yq.speak(word, { isJa: true });
+        } catch (e) {}
+      }
     } else {
       setFeedback('✓ 正确 · ' + word, 'ok');
-      scheduleAdvance(430);
     }
+    if (daily && !isLast) {
+      try {
+        // This step is already locked. Either continue or dismiss schedules
+        // the one advance; explicit rest cancels the lesson instead.
+        if (daily.boundary('练过滑行输入 · ' + word, resume, false, resume)) return;
+      } catch (e2) { /* boundary failure must not strand the lesson */ }
+    }
+    scheduleAdvance(delay);
   }
 
   function onAcademyInput(value) {
@@ -1863,12 +1858,13 @@
   function mountLesson(lesson, startAt, alias, entryKey) {
     destroySession();
     var steps = buildSteps(lesson);
-    var start = Math.max(0, Math.min(num(startAt), steps.length - 1));
+    steps = steps.slice(Math.max(0, Math.min(num(startAt), steps.length - 1)));
     A = {
       lesson: lesson,
       steps: steps,
       total: steps.length,
-      index: start,
+      index: 0,
+      campaignId: flickOwner(entryKey),
       combo: 0,
       best: 0,
       correct: 0,
@@ -1897,7 +1893,7 @@
       showInputBox: true,
       showScriptToggle: false,
       showSubmit: false,
-      showHeader: true,
+      showHeader: false, // The input already has a dedicated Clear button.
       showLegend: true,
       onChange: function (value) { onAcademyInput(value); }
     });
@@ -1916,13 +1912,16 @@
     pendingLesson = null;
     var h = global.location ? String(global.location.hash || '').replace(/^#/, '') : '';
     if (!spec && h.indexOf('/flick-drill') === 0) spec = specFromPath(h);
-    if (!spec || !spec.lesson) return { html: selectPageHtml(), immersive: true };
+    if (!spec || !spec.lesson) {
+      flickOwner('');
+      return { html: selectPageHtml(), immersive: true };
+    }
     var lesson = spec.lesson;
     var startAt = spec.startAt || 0;
     var alias = spec.alias || '';
     var entryKey = spec.entryKey || alias || '';
     return {
-      html: lessonPageHtml(lesson),
+      html: lessonPageHtml(lesson, startAt),
       immersive: true,
       after: function () {
         mountLesson(lesson, startAt, alias, entryKey);
@@ -2060,16 +2059,20 @@
     }
   }
 
+  function abortRow(s) {
+    var yq = global.YQ;
+    if (s && !s.done && s.campaignId && yq && yq.dailyCampaign('flick', s.campaignId)) {
+      yq.cancelCampaignNode();
+    }
+  }
+
   function leaveAcademy() {
     var s = A;
-    var incomplete = !!(s && !s.done);
     var yq = global.YQ || YQ;
     stopAcademySpeech();
     destroySession();
     pendingLesson = null;
-    if (incomplete && yq && typeof yq.cancelCampaignNode === 'function') {
-      try { yq.cancelCampaignNode(); } catch (e) {}
-    }
+    abortRow(s);
     if (yq && typeof yq.back === 'function') yq.back('/home');
     else if (yq && typeof yq.go === 'function') yq.go('/home', true);
     else if (global.location) global.location.hash = '#/home';
@@ -2085,7 +2088,6 @@
 
   function backFromLesson() {
     var s = A;
-    var incomplete = !!(s && !s.done);
     var yq = global.YQ || YQ;
     stopAcademySpeech();
     destroySession();
@@ -2093,9 +2095,7 @@
     // Only an unfinished session aborts the campaign node. A completed
     // lesson already called completeCampaignNode; leaving its summary must
     // not cancel the queued Stage Clear celebration.
-    if (incomplete && yq && typeof yq.cancelCampaignNode === 'function') {
-      try { yq.cancelCampaignNode(); } catch (e2) {}
-    }
+    abortRow(s);
     if (yq && typeof yq.back === 'function') yq.back('/home');
     else if (yq && typeof yq.go === 'function') yq.go('/home', true);
     else if (global.location) global.location.hash = '#/home';
@@ -2236,15 +2236,11 @@
         var h = global.location ? String(global.location.hash || '').replace(/^#/, '') : '';
         if (h.indexOf('/flick-drill') !== 0) {
           var s = A;
-          var incomplete = !!(s && !s.done);
-          var yq = global.YQ || YQ;
           stopAcademySpeech();
           destroySession();
           pendingLesson = null;
           // Hardware back / tab navigation mid-lesson aborts the node too.
-          if (incomplete && yq && typeof yq.cancelCampaignNode === 'function') {
-            try { yq.cancelCampaignNode(); } catch (e) {}
-          }
+          abortRow(s);
         }
       }, false);
       global.addEventListener('beforeunload', function () { destroySession(); }, false);

@@ -153,19 +153,66 @@
      return (exact(id).length?2:0)+(neighbor(id,skill)?2:0);
    }};
  }
- function weak(stage,unit){
+ // Cache stable evidence keys only. Rebuild choices, transfer examples and ordering on each request.
+ var eligibility;
+ function dueIds(stage,now){
+   var p=C.prefs(),key=[stage,date(now),p.goal,p.minutes,C.quiet(),!!Y.state.settings.fixedPractice,C.revision()].join('/');
+   if(eligibility&&eligibility.key===key&&now>=eligibility.at&&now<eligibility.end)return eligibility.ids;
+   var end=now+60000,ids=Object.keys(p.items).filter(function(id){
+     var due=false;
+     Object.keys(p.items[id]).forEach(function(s){
+       var v=p.items[id][s];if(s==='recall'||!v.n)return;
+       if(v.due<=now)due=true;else end=Math.min(end,v.due);
+     });
+     return due;
+   });
+   eligibility={key:key,at:now,end:end,ids:ids};return ids;
+ }
+ // New skill probes use only previously encountered material or completed lessons.
+ function target(stage,goal,familiar){
+   var skill={reading:'meaning',listening:'listen',work:'spell',exam:'use'}[goal];
+   if(!skill||skill==='listen'&&(C.quiet()||typeof Y.speak!=='function'))return null;
+   var at=Date.now(),rank=levels.indexOf(stage),today=C.day(),seen=Object.create(null),ids=[];
+   function add(id){
+     if(seen[id]||today.seen[id]||today.skipped[id])return;
+     seen[id]=true;
+     var v=C.evidence(id,skill);
+     if(v&&(v.due>at||date(v.last)===date(at)))return;
+     if(skill==='use'?!points[id]:!words[id])return;
+     if(levels.indexOf(level(id))>rank&&stage!=='S0')return;
+     ids.push(id);
+   }
+   Object.keys(C.prefs().items).forEach(function(id){
+     var lv=level(id);
+     if(!words[id]||!lv||levels.indexOf(lv)>rank&&!(stage==='S0'&&lv==='N5'&&C.evidence(id,'recall')))return;
+     add(id);
+   });
+   Object.keys(K.lessons).forEach(function(uid){
+     var l=K.lessons[uid];if(levels.indexOf(l.lesson.lv)>rank||!Y.Progress.isLessonDone(uid))return;
+     if(skill==='use')l.points.forEach(function(p){add(p.id);});
+     else l.words.forEach(function(w){add(w.key);});
+   });
+   if(familiar)ids.sort(function(a,b){return words[a].r.length-words[b].r.length;});
+   for(var i=0;i<ids.length;i++){
+     var q=make(ids[i],skill);if(q){q.probe=true;return q;}
+   }
+   return null;
+ }
+ function weak(stage,unit,daily){
    var items=C.prefs().items,now=Date.now(),rank=levels.indexOf(stage),pool=[],boost={},related=relations(stage);
-   var skipped=C.day().skipped,today=date(now);
-   Object.keys(items).forEach(function(id){
+   var skipped=C.day().skipped,today=date(now),kanaStats;
+   var preferred=daily&&!Y.state.settings.fixedPractice&&{listening:'listen',reading:'meaning',exam:'use',work:'spell'}[C.prefs().goal];
+   (daily?dueIds(stage,now):Object.keys(items)).forEach(function(id){
      if(skipped[id])return;
      var lv=level(id);if(!lv||levels.indexOf(lv)>rank)return;
      if(stage==='S0'&&unit&&unit.hira&&id.indexOf('k:')===0&&unit.hira.indexOf(hira(id.slice(2)))<0){
-       var stats=Y.KanaDrills&&Y.KanaDrills.getStats().items;
-       if(!stats||!stats[id.slice(2)])return;
+       if(!kanaStats)kanaStats=Y.KanaDrills&&Y.KanaDrills.getStats().items||{};
+       if(!kanaStats[id.slice(2)])return;
      }
      if(points[id]&&!Y.Progress.isLessonDone(points[id].uid))return;
      Object.keys(items[id]).forEach(function(skill){
-       var v=items[id][skill];if(!v.n||v.due>now||date(v.last)===today||skill==='recall'||skill==='listen'&&C.quiet())return;
+       var v=items[id][skill];if(daily&&skill==='listen'&&typeof Y.speak!=='function')return;
+       if(!v.n||v.due>now||date(v.last)===today||skill==='recall'||skill==='listen'&&C.quiet())return;
        var pair=null, alternate=false;
        if(skill==='use' && points[id]){
          // Only an answered alternate sets transferN. A miss always returns to
@@ -185,7 +232,7 @@
    // misses first. A failed make() never changes the order of other reviews.
    pool.sort(function(a,b){
      if(stage!=='S0' && a.unresolved!==b.unresolved)return a.unresolved?-1:1;
-     return b.score-a.score;
+     return b.score-a.score+(preferred&&b.skill===preferred?8:0)-(preferred&&a.skill===preferred?8:0);
    });
    for(var i=0;i<pool.length;i++){
      var item=pool[i], pair=item.pair, q;
@@ -198,7 +245,7 @@
    return null;
  }
  function diagnostic(stage){
-   var list=[],used=new Set(),history=events().filter(function(x){return Date.now()-x.at<30*day;});
+   var list=[],used=new Set(),now=Date.now(),history=events().filter(function(x){return x.at<=now&&now-x.at<30*day;});
    function draw(ids,skill,count){
      var seen=new Set(history.filter(function(a){return a.s===skill;}).map(function(a){return a.id;}));
      var pool=Y.shuffle(ids).sort(function(a,b){return Number(seen.has(a))-Number(seen.has(b));});
@@ -221,10 +268,10 @@
  function btn(label,cmd,cls){return '<button type="button" class="'+(cls||'op-line')+'" data-act="peStep" data-v="'+run.token+':'+cmd+'">'+e(label)+'</button>';}
  function render(){
    var r=run,q=r.list[r.at];r.token=++serial;
-   var html='<div class="op gw fd"><div class="op-strip"><small>'+r.stage+' · '+(r.resume?'到期补练':'能力短测')+'</small>'+btn('退出','exit','op-small')+'</div>';
+   var html='<div class="op gw fd"><div class="op-strip"><small>'+r.stage+' · '+(r.resume?(q&&q.probe?'随课应用':'到期补练'):'能力短测')+'</small>'+btn('退出','exit','op-small')+'</div>';
    if(!q){html+=(r.n?'<h2>答对 '+r.right+' / '+r.n+' 题</h2><p>跳过 '+(r.list.length-r.n)+' 题，不计错。'+e(advice(r.stage))+'</p>':'<h2>本次未作答</h2><p>已跳过全部 '+r.list.length+' 题，不计分，不影响能力评估。</p>')+btn('回到成长页','exit','op-main');}
    else {
-     html+='<h3>'+C.skills[q.skill]+' · '+(r.at+1)+' / '+r.list.length+'</h3>'+(r.resume?(q.transfer?'<p>换句验证 · 选择这句话的中文意思。</p>':q.review?'<p>已到复习时间，再验证一次。</p>':'<p>上次这里没答对，换个时间再试一次。</p>'):'')+'<div class="fd-prompt">'+e(q.head)+'</div>';
+     html+='<h3>'+C.skills[q.skill]+' · '+(r.at+1)+' / '+r.list.length+'</h3>'+(r.resume?(q.probe?'<p>用学过的材料试一题。</p>':q.transfer?'<p>换句验证 · 选择这句话的中文意思。</p>':q.review?'<p>已到复习时间，再验证一次。</p>':'<p>上次这里没答对，换个时间再试一次。</p>'):'')+'<div class="fd-prompt">'+e(q.head)+'</div>';
      if(q.done){
        html+='<div class="gw-example"><b>'+(q.ok?'答对了':'正确答案：'+e(q.right))+'</b><p>'+e(q.explain)+'</p></div>';
        var x=link(q.id,r.stage);
@@ -235,6 +282,7 @@
          if(note.duplicate)x=null;
        }
        if(x)html+='<p class="gw-note">'+(x.uid?'已学例句':'词典例句')+' · '+e(x.title)+'<br>'+K.ruby(x.ex.ja)+(x.ex.zh?'<br>'+e(x.ex.zh):'')+'</p>';
+       if(r.daily)html+=r.summary+btn('先休息','exit','op-line');
        html+=btn(r.resume?'继续学习':r.at===r.list.length-1?'看结果':'下一题','next','op-main');
      }else{
        if(q.skill==='listen')html+=btn(q.playing?'播放中…':q.heard?'再听一次':'播放读音','play','op-main')+(q.failed?'<p>未能完成播放，可以重试或跳过。</p>':'');
@@ -245,6 +293,7 @@
    }
    Y.sheet(html+'</div>',{tall:true,after:function(box){box.scrollTop=0;},onDismiss:function(){
      if(run!==r)return;run=null;Y.stopSpeak();
+     if(r.daily&&!r.forward){Y.Daily.leave();Y.render();return;}
      if(r.resume){r.resume();return;}
      if(r.n&&Y.current().name==='/growth')refreshGrowth();
    }});
@@ -257,18 +306,20 @@
      view.querySelectorAll('details').forEach(function(d,i){if(i<expanded.length)d.open=expanded[i];});
      view.scrollTop=scroll;
  }
- function start(stage,list,resume){
+ function start(stage,list,resume,daily){
    if(!list.length){Y.toast('暂无可用题目');return;}
-   run={stage:stage,list:list,resume:resume,at:0,n:0,right:0};render();
+   if(daily)Y.Daily.begin();
+   run={daily:daily,stage:stage,list:list,resume:resume,at:0,n:0,right:0};render();
  }
  Y.action('peStep',function(el){
    var r=run,v=el.getAttribute('data-v').split(':'),cmd=v[1];if(!r||r.token!==+v[0])return;
    var q=r.list[r.at];if(cmd==='exit'){r.resume=null;Y.closeSheet();return;}if(!q)return;
    if(cmd==='skip'&&!q.done||cmd==='next'&&q.done){
      if(cmd==='skip'&&r.resume)C.skip(q.id);
-     Y.stopSpeak();r.at++;if(r.resume)Y.closeSheet();else render();return;
+     r.forward=true;Y.stopSpeak();r.at++;if(r.resume)Y.closeSheet();else render();return;
    }
    if(q.done)return;
+   if(q.skill==='listen'&&C.quiet()){Y.toast('已静音，可以跳过');return;}
    if(cmd==='play'&&q.skill==='listen'&&!q.playing){
      q.playing=true;render();var w=words[q.id];
      function finish(ok){if(run!==r||r.list[r.at]!==q||q.done)return;q.playing=false;q.failed=ok!==true;q.heard=q.heard||ok===true;render();}
@@ -284,10 +335,12 @@
    }
    q.done=true;r.n++;if(q.ok)r.right++;Y.stopSpeak();
    if(r.resume&&points[q.id])K.evidence(q.id,q.ok,q.transfer);else C.record(q.id,q.skill,q.ok,{verified:true});
-   Y.recordStudy(1,q.ok?1:0);if(!Y.save(true))Y.toast('进度仅在本次会话有效');render();
+   Y.recordStudy(1,q.ok?1:0);
+   if(r.daily)r.summary=Y.Daily.checkpoint('练过'+C.skills[q.skill]+' · '+(words[q.id]?words[q.id].w:q.head));
+   else if(!Y.save(true))Y.toast('进度仅在本次会话有效');render();
  });
  // First objective attempt per local day and material. Keep bounded, optional backup data.
- function valid(a){return Array.isArray(a)&&a.length<=1600&&a.every(function(x){return x&&typeof x.id==='string'&&x.id.length<256&&skills.indexOf(x.s)>=0&&levels.indexOf(x.lv)>=0&&Number.isSafeInteger(x.at)&&x.at>0&&typeof x.ok==='boolean'&&typeof x.later==='boolean';});}
+ var valid=g.YQ_ARCHIVE.validators.personal;
  if(!valid(Y.state.practiceLog))Y.state.practiceLog=[];
  function events(){return Y.state.practiceLog||[];}
  function date(at){return new Date(at).toDateString();}
@@ -301,10 +354,12 @@
      if(v && meta && meta.transfer===true)v.transferN=v.n;
      else if(v)delete v.transferN;
    }
-   var log=events(),last=log.slice().reverse().find(function(x){return x.id===id&&x.s===s;});
+   var log=events(),last;
+   for(var i=log.length-1;i>=0;i--){if(log[i].id===id&&log[i].s===s){last=log[i];break;}}
    if(last&&(now<=last.at||date(last.at)===date(now)))return;
    log.push({id:id,s:s,lv:lv,at:now,ok:!!ok,later:!!last&&now-last.at>=day&&now-last.at<=90*day});
-   Y.state.practiceLog=log.slice(-1600);Y.save();
+   if(log.length>1600)log=log.slice(-1600);
+   Y.state.practiceLog=log;Y.save();
  }
  function tune(s){
    var now=Date.now(),a=events().filter(function(x){return x.s===s&&x.later&&x.at<=now&&now-x.at<90*day;}).slice(-60);
@@ -342,8 +397,8 @@
    skills.forEach(function(s){var t=tune(s);html+='<p>'+C.skills[s]+' · '+t.right+'/'+t.n+' · '+(!t.enough?'积累中':t.boost>0?'间隔缩短 10%，优先补练':t.boost<0?'间隔延长 10%，降低优先级':'默认间隔')+'</p>';});
    return html+'<button class="op-line" data-act="peDefault">'+(Y.state.settings.fixedPractice?'重新启用自动调整':'恢复默认并暂停自动调整')+'</button></details>';
  }
- Y.action('peDefault',function(){var s=Y.state.settings;s.fixedPractice=!s.fixedPractice;if(!Y.save(true)){s.fixedPractice=!s.fixedPractice;Y.toast('设置未保存，请重试');return;}refreshGrowth();});
+ Y.action('peDefault',function(){var s=Y.state.settings;s.fixedPractice=!s.fixedPractice;if(!Y.save(true,true)){s.fixedPractice=!s.fixedPractice;Y.toast('设置未保存，请重试');return;}refreshGrowth();});
  Y.action('peTest',function(el){var lv=el.getAttribute('data-v');if(levels.indexOf(lv)>=0)start(lv,diagnostic(lv));});
- Y.Personal={valid:valid,observe:observe,tune:tune,profile:profile,advice:advice,panel:panel,diagnostic:diagnostic,weak:weak,link:link,
+ Y.Personal={target:target,single:function(stage,q,resume){start(stage,[q],resume,true);},valid:valid,observe:observe,tune:tune,profile:profile,advice:advice,panel:panel,diagnostic:diagnostic,weak:weak,link:link,
    before:function(stage,unit,resume){var q=weak(stage,unit);if(q)start(stage,[q],resume);else resume();}};
 })(window);

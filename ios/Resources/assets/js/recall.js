@@ -4,21 +4,17 @@
   var YQ = global.YQ;
   var KEY = 'yq_interleave_v1', DAY = 86400000;
   var stages = ['S0','N5','N4','N3','N2','N1'];
-  var romaji, warned = false;
+  var romaji;
   var db = read();
 
   function read() {
     var raw;
-    try { raw = JSON.parse(global.localStorage.getItem(KEY)); } catch (ignore) {}
+    try { raw = JSON.parse(global.YQ_ARCHIVE.current(KEY)); } catch (ignore) {}
     if (!raw || !raw.memory || typeof raw.memory !== 'object' || Array.isArray(raw.memory)) return { memory: {} };
     return raw;
   }
   function persist() {
-    try { global.localStorage.setItem(KEY, JSON.stringify(db)); }
-    catch (e) {
-      if (!warned) YQ.toast('随课回想暂时只能保存在本次学习中');
-      warned = true;
-    }
+    return global.YQ_ARCHIVE.saveJSON(KEY, db);
   }
   function today(at) {
     var d = new Date(at);
@@ -187,7 +183,7 @@
     },
     reset: function () {
       db = { memory: {} };
-      try { global.localStorage.removeItem(KEY); } catch (ignore) {}
+      try { global.YQ_ARCHIVE.discard(KEY); } catch (ignore) {}
     }
   };
 })(window);

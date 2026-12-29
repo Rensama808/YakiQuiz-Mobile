@@ -7,7 +7,10 @@ function press(name,twice=false){
  assert(match,'no action '+name+' in '+view().slice(-360));
  actions.gwStep(el(match[1]));if(twice)actions.gwStep(el(match[1]));
 }
-let launched=0;YQ.launchStudyNode=()=>launched++;
+let launched=0,destination;
+const launch=YQ.launchStudyNode;
+YQ.go=path=>{destination=path;};
+YQ.launchStudyNode=(...args)=>{launched++;assert.deepEqual(args.slice(0,2),['kana','s0-01']);launch(...args);};
 assert.equal(W.focused(),false);assert.equal(W.summary('N5').total,819);
 const all=['N5','N4','N3','N2','N1'].flatMap(b=>W.members(b).map(W.id));
 assert.equal(new Set(all).size,8564);assert.equal(YQ.Guided.featured().length,20);
@@ -17,11 +20,17 @@ assert(!S.getCard(cat));press('next',true);assert.match(view(),/我喜欢狗/);p
 press('show');press('miss',true);press('show');press('ok');press('show');press('ok');
 assert.equal(S.getCard(cat).reps,1);assert.equal(S.getCard(dog).reps,1);assert.equal(state.stats.answered,0);assert.equal(state.stats.correct,0);assert.equal(C.day().returns,2);
 assert.equal(C.evidence(cat,'recall').run,0);assert.equal(S.getCard(cat).due,f.now+600000);
-press('variant1');assert.match(view(),/我喜欢狗/);press('finish');assert.match(view(),/首次回想记得 1 个/);assert.equal(launched,0);press('course');assert.equal(launched,0);assert.match(routes['/foundation'](),/从两个音开始/);
+assert.match(view(),/首次回想记得 1 个/);assert.match(view(),/试着接一句/);
+assert.match(view(),/先到这里/);assert.match(view(),/跟课练习 · 从两个音开始/);
+assert.equal(launched,0);assert(!routes['/foundation']().includes('从两个音开始'));
+press('course',true);assert.equal(launched,1);assert.equal(data.yq_kana_lesson,'s0-01');
+assert.equal(destination,'/kana-drill?mode=sync');assert(!data['yq_unit_kana_s0-01']);
+// The same foundation material remains accessible independently from growth.
+actions.fdLesson(el('s0-01'));assert.match(routes['/foundation'](),/从两个音开始/);
 for(const cmd of ['ask','0','next']){
  const token=routes['/foundation']().match(new RegExp('data-v="(\\d+:'+cmd+')"'));assert(token);actions.fdStep(el(token[1]));
 }
-assert.equal(launched,1);
+assert.equal(launched,1);assert.equal(destination,'/growth');
 assert(!data['yq_unit_kana_s0-01']);actions.wpMode(el('words'));assert.match(home(),/练过 2 \/ 819 词/);
 assert.equal(JSON.parse(data['yakiquiz.state.v1']).settings.studyMode,'words');actions.opStudy();assert(!view().includes(':course'));assert.match(view(),/咖啡店/);
 assert(!W.pick('N5',null,true).items.some(it=>W.id(it.word)===cat));f.advance(600001);assert.equal(W.pick('N5',null,true).items[0].word.w,'猫');

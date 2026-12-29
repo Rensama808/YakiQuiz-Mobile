@@ -8,7 +8,7 @@ const ctx={window:null,document:{addEventListener(){},getElementById(){return nu
 function run(code,name){vm.runInContext(code,ctx,{filename:name,timeout:5000});}
 for(const f of fs.readdirSync(path.join(base,'js'))){new vm.Script(src('js/'+f.slice(0,-3)),{filename:f});}
 const core=src('js/core');run('var global=window,esc=String;'+core.slice(core.indexOf('  var FURI_KANJI_RE'),core.indexOf('  function stripRuby('))+';YQ.ruby=ruby;YQ.rubyWord=rubyWord;', 'ruby');
-for(const f of ['data/furigana','data/kana','data/lessons','data/vocab','data/grammars','data/kanji','data/questions','js/data','js/srs','js/progress','js/knowledge','js/recall','js/quiz','js/screens','js/backup','js/update'])run(src(f),f);
+for(const f of ['data/furigana','data/kana','data/lessons','data/vocab','data/grammars','data/kanji','data/questions','js/data','js/backup','js/foundation_data','js/srs','js/progress','js/knowledge','js/recall','js/quiz','js/screens','js/update'])run(src(f),f);
 const K=YQ.Knowledge, q=ctx.YQ_QUIZ;let n=0,missing=[],refs=0,links=0;
 for(const l of ctx.YQ_LESSONS){const node=K.lessons[l.i];assert(node);refs+=node.references.length;links+=node.points.flatMap(p=>p.examples).filter(ex=>ex.words.length).length;
  if(l.lv==='S0')continue;

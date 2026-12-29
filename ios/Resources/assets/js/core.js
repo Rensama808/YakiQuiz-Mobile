@@ -2,6 +2,10 @@
 (function (global) {
   'use strict';
 
+  // Pre-boot migration owns the old-archive guard. If it failed, never load or
+  // write anything from this runtime.
+  if (global.__YQ_BOOT_BLOCKED__ || (global.YQ_MIGRATION && global.YQ_MIGRATION.ok === false)) return;
+
   var STORAGE_KEY = 'yakiquiz.state.v1';
 
   var DEFAULTS = {
@@ -79,7 +83,8 @@
 
   function load() {
     try {
-      var raw = localStorage.getItem(STORAGE_KEY);
+      var m = global.YQ_MIGRATION;
+      var raw = m && m.take ? m.take(STORAGE_KEY) : localStorage.getItem(STORAGE_KEY);
       if (!raw) return clone(DEFAULTS);
       return merge(DEFAULTS, JSON.parse(raw));
     } catch (e) {
@@ -88,25 +93,62 @@
   }
 
   var state = load();
+  // Some partial v1 saves use decimal strings. Do not concatenate them on the next answer.
+  ['answered', 'correct', 'streak'].forEach(function (key) { state.stats[key] = Number(state.stats[key]) || 0; });
+  if (global.YQ_ARCHIVE) Object.keys(state.lessons).forEach(function (id) {
+    if (!global.YQ_ARCHIVE.isCompleted(state.lessons[id])) delete state.lessons[id];
+  });
   // Heal storage written by older builds (rate 0.92, missing chunkSpeak).
   state.settings.rate = normalizeRate(state.settings.rate);
   state.settings.chunkSpeak = !!state.settings.chunkSpeak;
   var saveTimer = null;
 
-  function save(immediate) {
+  function leaving() { return !!(global.YQ_MIGRATION && global.YQ_MIGRATION.leaving); }
+  function save(immediate, rollbackOnFailure) {
     if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
-    var write = function () {
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-        return true;
-      } catch (e) { return false; }
-    };
-    if (immediate) return write();
-    saveTimer = setTimeout(write, 120);
+    if (leaving()) return false;
+    if (immediate) return writeState(rollbackOnFailure);
+    saveTimer = setTimeout(writeState, 120);
   }
+  function writeState(rollbackOnFailure) {
+    saveTimer = null;
+    if (leaving()) return false;
+    try {
+      var text = JSON.stringify(state);
+      if (global.YQ_ARCHIVE) global.YQ_ARCHIVE.put(STORAGE_KEY, text, rollbackOnFailure);
+      else localStorage.setItem(STORAGE_KEY, text);
+      return true;
+    } catch (e) {
+      var daily = global.YQ && global.YQ.Daily;
+      // A rolled-back grade is no longer in memory. Its own submit action,
+      // not the global flush button, owns the retry.
+      if (!rollbackOnFailure && daily && daily.defer) daily.defer();
+      return false;
+    }
+  }
+  function flushScheduled() { if (saveTimer) save(true); }
+  if (global.addEventListener) {
+    global.addEventListener('pagehide', flushScheduled);
+    global.addEventListener('beforeunload', flushScheduled);
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden || document.visibilityState === 'hidden') flushScheduled();
+  });
 
   // 原地重置，保持 state 引用不变（各模块都持有同一个对象引用）
   function reset() {
+    if (global.YQ_MIGRATION && global.YQ_MIGRATION.reset) {
+      if (leaving()) return false;
+      try {
+        if (global.YQ_SRS && global.YQ_SRS.flush() === false) throw Error('复习进度未保存');
+        global.YQ_MIGRATION.reset();
+        global.location.reload();
+      } catch (err) {
+        if (!err.pending) toast('重置失败，请检查可用空间后重试');
+      }
+      // The guarded path owns both failure and reload; skip the legacy post-reset render.
+      return false;
+    }
     if (global.YQ && global.YQ.Recall) global.YQ.Recall.reset();
     if (global.YQ && global.YQ.Knowledge) global.YQ.Knowledge.reset();
     if (global.YQ && global.YQ.Coach) global.YQ.Coach.reset();
@@ -215,6 +257,7 @@
   }
 
   function setShowFurigana(on) {
+    if (leaving()) return;
     var value = normalizeFuriToggle(on);
     if (value == null) value = true;
     state.settings.showFurigana = value;
@@ -598,12 +641,11 @@
     if (storedSkin) state.settings.skin = normalizeSkin(storedSkin);
     var storedVoice = localStorage.getItem(voiceKey);
     state.settings.voiceStyle = normalizeVoice(storedVoice != null ? storedVoice : state.settings.voiceStyle);
-    // Furigana has its own key: absent means ON, so a fresh install never has
-    // to round-trip through the settings JSON before the first render.
+    // Fresh installs default to ON. Old files may only have the main setting.
     var storedFurigana = localStorage.getItem(furiganaKey);
     if (storedFurigana == null) {
-      state.settings.showFurigana = true;
-      try { localStorage.setItem(furiganaKey, '1'); } catch (eFuri) {}
+      state.settings.showFurigana = normalizeFuriToggle(state.settings.showFurigana) !== false;
+      try { localStorage.setItem(furiganaKey, state.settings.showFurigana ? '1' : '0'); } catch (eFuri) {}
     } else {
       state.settings.showFurigana = storedFurigana !== '0';
     }
@@ -615,18 +657,13 @@
   try { document.documentElement.setAttribute('data-fz', normalizeFz(state.settings.fontSize)); } catch (e3) {}
   watchFzVar();
   syncFzVar();
-  // One-time v4.2 migration: move every existing install onto VOICEVOX Nemo
-  // 女声1 (10005, n0.vvm), the crisp neutral announcer. The flag makes this a
-  // single boot-time switch so a user's later choice is never overwritten.
+  // Keep supported speakers from old or restored archives even if the v4.2
+  // flag is missing. Fresh installs still default to VOICEVOX Nemo 10005.
   try {
     if (localStorage.getItem('yq_nemo_default_v42') !== '1') {
-      state.settings.voiceStyle = 10005;
-      try { localStorage.setItem(voiceKey, '10005'); } catch (eVoice) {}
+      try { localStorage.setItem(voiceKey, String(state.settings.voiceStyle)); } catch (eVoice) {}
       try { localStorage.setItem('yq_nemo_default_v42', '1'); } catch (eFlag) {}
       save(true);
-      if (bridge && typeof bridge.setVoiceStyle === 'function') {
-        try { bridge.setVoiceStyle(10005); } catch (eBridge) {}
-      }
     }
   } catch (eMig) {}
   // Apply the saved skin + speaker immediately, before the first render.
@@ -665,6 +702,7 @@
   }
 
   function setSkin(skin) {
+    if (leaving()) return;
     var next = normalizeSkin(skin);
     state.settings.skin = next;
     try { localStorage.setItem(skinKey, next); } catch (e) {}
@@ -705,6 +743,7 @@
   }
 
   function setVoiceStyle(id, silent) {
+    if (leaving()) return;
     var next = normalizeVoice(id);
     state.settings.voiceStyle = next;
     try { localStorage.setItem(voiceKey, String(next)); } catch (e) {}
@@ -773,6 +812,7 @@
   }
 
   function setTheme(mode) {
+    if (leaving()) return;
     state.settings.theme = themeMode(mode);
     try { localStorage.setItem(themeKey, state.settings.theme); } catch (e) {}
     save(true);
@@ -784,6 +824,7 @@
   // (never re-renders the drawer, so it stays open for a live preview), ticks
   // and confirms with an instant toast. Returns the normalized mode.
   function setFontSize(mode) {
+    if (leaving()) return;
     var fz = normalizeFz(mode);
     state.settings.fontSize = fz;
     try { localStorage.setItem(fzKey, fz); } catch (e) {}
@@ -832,6 +873,7 @@
   }
 
   function setRate(r) {
+    if (leaving()) return;
     var value = normalizeRate(r);
     state.settings.rate = value;
     save();
@@ -1418,7 +1460,7 @@
           } else if (!bridge && global.speechSynthesis) {
             var voices = global.speechSynthesis.getVoices();
             var voice = voices.find(function (v) { return /^ja(?:-|_|\b)/i.test(v.lang); });
-            if (!voice) { if(opts.user)toast('浏览器未检测到日语语音，请安装日语语音包。安卓端使用内置语音。',3500); return failUtterance(id); }
+            if (!voice) { if(opts.user)toast('缺少日语语音包，可先看文字。',2200); return failUtterance(id); }
             var utterance = new SpeechSynthesisUtterance(text);
             utterance.voice = voice;
             utterance.lang = 'ja-JP';
@@ -2526,6 +2568,7 @@
   });
 
   document.addEventListener('click', function (e) {
+    if (leaving()) return;
     var node = e.target;
     while (node && node !== document.body) {
       if (node.getAttribute && node.getAttribute('data-act')) break;
@@ -2545,7 +2588,7 @@
   function recordStudy(n, correct) {
     var key = todayKey();
     var days = state.stats.days;
-    days[key] = (days[key] || 0) + (n || 1);
+    days[key] = (Number(days[key]) || 0) + (n || 1);
     state.stats.answered = (state.stats.answered || 0) + (n || 0);
     state.stats.correct = (state.stats.correct || 0) + (correct || 0);
     if (state.stats.last !== key) {
@@ -3126,7 +3169,7 @@
     state: state,
     DEFAULTS: DEFAULTS,
     save: save,
-    reset: function () { reset(); },
+    reset: function () { return reset(); },
     clone: clone,
     merge: merge,
     esc: esc,

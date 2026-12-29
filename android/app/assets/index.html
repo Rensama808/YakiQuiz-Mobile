@@ -55,10 +55,39 @@
 
 <div id="toast" class="toast"></div>
 
-<script src="data/furigana.js"></script>
-<script src="js/core.js"></script>
-<script src="js/update.js"></script>
-<script src="js/streak_badge.js"></script>
-<script src="js/app.js"></script>
+<script>window.__YQ_BOOT_BLOCKED__ = true;</script>
+<script src="js/backup.js"></script>
+<script src="js/foundation_data.js"></script>
+<script src="js/migration.js"></script>
+<script>
+  // Fail closed even when a protection script is missing or cannot be parsed.
+  (function (g) {
+    function failed() {
+      g.__YQ_BOOT_BLOCKED__ = true;
+      var box = document.getElementById('splash-text');
+      box.textContent = '启动文件加载失败，请重新加载。';
+      var retry = document.createElement('button');
+      retry.type = 'button'; retry.className = 'btn primary wide'; retry.style.minHeight = '48px';
+      retry.textContent = '重新加载'; retry.onclick = function () { g.location.reload(); };
+      box.appendChild(retry);
+    }
+    var migration = g.YQ_MIGRATION;
+    if (!migration || !migration.ok || g.__YQ_BOOT_BLOCKED__) {
+      if (!migration || !migration.shown) failed();
+      return;
+    }
+    var files = ['data/furigana.js', 'js/core.js', 'js/update.js', 'js/streak_badge.js', 'js/app.js'];
+    function next() {
+      if (!files.length) return;
+      var src = files.shift(), script = document.createElement('script');
+      script.src = src; script.async = false; script.onerror = failed;
+      script.onload = function () {
+        if (src === 'js/core.js' && !g.YQ) failed(); else next();
+      };
+      document.head.appendChild(script);
+    }
+    next();
+  })(window);
+</script>
 </body>
 </html>

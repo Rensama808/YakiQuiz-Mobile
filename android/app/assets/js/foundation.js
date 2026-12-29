@@ -12,16 +12,7 @@
     });
     return x;
   }
-  function valid(x){
-    return !!x && stages.every(function(s){
-      var r=x[s];
-      if(!r||['legacy','open','passed','continued'].indexOf(r.status)<0||!Number.isSafeInteger(r.rounds)||r.rounds<0||!Array.isArray(r.miss))return false;
-      if(!r.rounds)return r.score===null&&!r.miss.length&&(r.status==='open'||r.status==='legacy');
-      return Number.isInteger(r.score)&&r.score>=0&&r.score<=5&&(r.score<4||r.status==='passed')&&r.miss.length===5-r.score&&r.miss.every(function(id,i){
-        return typeof id==='string'&&byId[id]&&byId[id].stage===s&&r.miss.indexOf(id)===i;
-      });
-    });
-  }
+  var valid=g.YQ_ARCHIVE.validators.foundation;
   // Only a pre-feature save can inherit fully cleared stages. A chosen start is not a pass.
   if(!valid(Y.state.foundation)){
     Y.state.foundation=initial(Y.state.foundation===undefined);
@@ -43,9 +34,23 @@
     return due.sort(function(a,b){return evidence(a).due-evidence(b).due;})[0]||null;
   }
   function paint(){run.token=++serial;if(Y.current().name==='/foundation')Y.render();else Y.go('/foundation');}
-  function clear(){run=null;}
-  function leave(){var r=run;clear();Y.stopSpeak();if(r.resume)r.resume();else Y.go(r.back);}
+  function clear(){
+    if(!run)return;
+    run=null;Y.stopSpeak();
+    if(Y.Daily)Y.Daily.stop();
+  }
+  function leave(rest){
+    var r=run;clear();
+    if(!rest&&r.resume){if(Y.Daily)Y.Daily.begin();r.resume();}
+    else Y.go(r.back);
+  }
+  function checkpoint(r){
+    if(r.receipt!==undefined)return;
+    var outcome='练过 '+r.list.map(function(u){return u.title;}).join('、');
+    r.receipt=Y.Daily?Y.Daily.checkpoint(outcome):'<p>'+e(outcome)+'</p>';
+  }
   function start(mode,list,back,resume){
+    clear();if(Y.Daily)Y.Daily.begin();
     run={mode:mode,stage:list[0].stage,list:list,at:0,back:back,resume:resume,miss:[],retry:false};
     if(mode==='test')ask();else teach();
   }
@@ -65,6 +70,7 @@
   }
   function open(s,back){
     if(!eligible(s))return;
+    clear();if(Y.Daily)Y.Daily.stop();
     run={mode:'test',stage:s,back:back,phase:'intro'};paint();
   }
   function teach(){
@@ -79,10 +85,12 @@
   function commit(next,phase){
     var r=run,old=result(r.stage);
     Y.state.foundation[r.stage]=next;
-    if(!Y.save(true)){
-      Y.state.foundation[r.stage]=old;r.pending=next;r.after=phase;r.phase='error';paint();return;
+    if(!Y.save(true,true)){
+      Y.state.foundation[r.stage]=old;r.pending=next;r.after=phase;r.phase='error';if(Y.Daily)Y.Daily.stop();paint();return;
     }
+    r.unsaved=false;
     if(phase==='leave'){leave();return;}
+    if(phase==='explain')checkpoint(r);
     r.phase=phase;paint();
   }
   function answer(n){
@@ -97,22 +105,32 @@
       var old=result(r.stage),score=5-r.miss.length;
       commit({rounds:old.rounds+1,score:score,miss:r.miss.slice(),status:score>=4?'passed':old.status},'explain');return;
     }
+    if(!r.retry)r.unsaved=!Y.save(true);
+    if(r.at===r.list.length-1&&(r.mode!=='lesson'||r.ok||r.retry))checkpoint(r);
+    else if(Y.Daily)Y.Daily.stop();
     paint();
   }
   function advance(){
     var r=run;
     if(r.mode==='lesson'&&!r.ok&&!r.retry){
+      if(Y.Daily)Y.Daily.begin();
       r.retry=true;r.variant=(r.variant+1)%r.list[r.at].items.length;ask();return;
     }
-    if(++r.at<r.list.length){if(r.mode==='test')ask();else teach();return;}
+    if(++r.at<r.list.length){
+      if(Y.Daily)Y.Daily.begin();
+      if(r.mode==='test')ask();else teach();return;
+    }
     if(r.mode==='lesson'){leave();return;}
     r.phase='result';paint();
   }
   Y.action('fdStep',function(el){
     var r=run,t=el.getAttribute('data-v').split(':'),cmd=t[1];
-    if(!r||+t[0]!==r.token)return;
+    if(!r||+t[0]!==r.token||document.visibilityState==='hidden')return;
+    if(document.body&&document.body.getAttribute&&document.body.getAttribute('data-route')&&Y.current().name!=='/foundation')return;
     var p=r.phase,s=r.stage,menu=p==='intro'||p==='result';
-    if(cmd==='leave')leave();
+    if(cmd==='rest')leave(true);
+    else if(cmd==='retrySave'&&r.unsaved){r.unsaved=!Y.save(true);paint();}
+    else if(cmd==='leave')leave();
     else if(p==='error'&&cmd==='save')commit(r.pending,r.after);
     else if(menu&&cmd==='test')check(s,r.back);
     else if(menu&&cmd==='repair')review(s,r.back);
@@ -128,7 +146,7 @@
   function summary(r){
     var s=r.stage,a=result(s),repair=r.mode==='repair',pass=a.score>=4,gate=needsCheck(s);
     var title=repair?'补练结束':!a.rounds?'试试不看提示，能答几题？':(r.phase==='intro'?'上次':'本轮')+(pass?'达标':'再巩固一下')+' · '+a.score+' / 5';
-    var html='<h2>'+title+'</h2><p>'+(repair?'补练不改小测成绩。可以趁现在换一组题再试。':'每次 5 题，答对 4 题达标。只用于安排练习，不代表 JLPT 成绩。')+'</p>';
+    var html=(r.receipt||'')+'<h2>'+title+'</h2><p>'+(repair?'补练不改小测成绩。可以趁现在换一组题再试。':'每次 5 题，答对 4 题达标。只用于安排练习，不代表 JLPT 成绩。')+'</p>';
     if(a.miss.length&&!repair)html+='<p class="gw-note">上次没答对：'+a.miss.map(function(id){return e(byId[id].title);}).join('、')+'。</p>';
     if(!a.rounds||repair)html+=button(a.rounds?'重新小测':'开始 5 题','test');
     else if(pass)html+=button(r.back==='/home'?'继续学习':'回到成长页','leave');
@@ -136,14 +154,14 @@
     if(a.rounds&&!repair)html+=button(pass?'再测一次':'直接重新小测','test','op-line');
     if(a.rounds&&gate)html+=button('先去 '+(s==='S0'?'N5':'N4')+'，保留错项','continue','op-line');
     if(a.rounds&&!gate&&!pass)html+='<p>保留原阶段，随时可以回来练。</p>';
-    return html;
+    return html+button('先到这里','rest','op-line');
   }
   function showExample(u){
     var zh=u.translation.split('｜'),v=evidence(u),fold=run.mode!=='repair'&&v&&(v.hintRun===undefined?v.run:v.hintRun)>=2;
     var html='<h2>'+e(u.title)+'</h2><p>'+e(u.goal)+'</p>';
     u.example.split('｜').forEach(function(text,i){
       var hint='<p>'+e(zh[i])+'</p>';
-      html+='<div class="gw-example"><div class="op-strip"><strong lang="ja">'+Y.Knowledge.ruby(text)+'</strong><button type="button" class="gw-play" data-act="speak" data-ja="1" '+(text.length===1?'data-kana="1" ':'')+'data-text="'+e(text)+'">听读</button></div>'+
+      html+='<div class="gw-example"><div class="op-strip"><strong lang="ja">'+Y.Knowledge.ruby(text)+'</strong>'+(C.quiet()?'<small>已静音</small>':'<button type="button" class="gw-play" data-act="speak" data-ja="1" '+(text.length===1?'data-kana="1" ':'')+'data-text="'+e(text)+'">听读</button>')+'</div>'+
         (fold?'<details class="fd-hint"><summary>看提示</summary>'+hint+'</details>':hint)+'</div>';
     });
     var tip='<p class="gw-note">'+e(u.tip)+'</p>';
@@ -155,12 +173,15 @@
     if(r.phase==='ask')return html+r.options.map(function(opt,i){return button(opt,i,'op-line fd-choice');}).join('');
     var last=r.at===r.list.length-1;
     var next=r.mode==='lesson'?(!r.ok&&!r.retry?'换个例子再试':r.resume?'继续主线':'回到成长页'):last?'看结果':'下一题';
-    return html+'<section class="gw-example" aria-live="polite"><b>'+(r.ok?'答对了':'你选了「'+e(r.chosen)+'」')+'</b><p>正确答案：'+e(q[2])+'</p><p>'+e(q[5])+'</p></section>'+button(next,'next');
+    var receipt=r.mode==='lesson'&&r.receipt!==undefined?r.receipt:'';
+    return html+'<section class="gw-example" aria-live="polite"><b>'+(r.ok?'答对了':'你选了「'+e(r.chosen)+'」')+'</b><p>正确答案：'+e(q[2])+'</p><p>'+e(q[5])+'</p></section>'+receipt+button(next,'next')+
+      (r.mode==='lesson'&&r.resume?button('先到这里','rest','op-line'):'');
   }
   function render(){
     var r=run;if(!r)return '<div class="op"><button class="op-line" data-act="goto" data-to="/home">回到学习</button></div>';
     var label=r.mode==='test'?'阶段小测':r.mode==='repair'?'错项补练':'跟课练习';
-    var html='<div class="op gw fd"><div class="op-strip"><button data-act="goto" data-to="'+r.back+'">← '+(r.back==='/home'?'学习':'成长')+'</button><small>'+r.stage+' · '+label+'</small></div>';
+    var html='<div class="op gw fd'+(r.phase==='teach'?' gw-session':'')+'"><div class="op-strip">'+button(r.back==='/home'?'← 学习':'← 成长','rest','gw-skip')+'<small>'+r.stage+' · '+label+'</small></div>';
+    if(r.unsaved)html+='<p role="alert">学习进度还没保存。</p>'+button('重试保存','retrySave','op-line');
     if(r.phase==='error')return html+'<h2>进度还没保存</h2><p>请清理设备空间后再试，暂未更改阶段。</p>'+button('重试保存','save')+'</div>';
     if(r.phase==='intro'||r.phase==='result')return html+summary(r)+'</div>';
     if(r.list.length>1)html+='<div class="op-label">第 '+(r.at+1)+' / '+r.list.length+' 题</div>';
@@ -183,6 +204,9 @@
   }
   Y.action('fdLesson',function(el){var u=byId[el.getAttribute('data-v')];if(u)lesson(u);});
   Y.action('fdCheck',function(el){open(el.getAttribute('data-v'),'/growth');});
+  document.addEventListener('visibilitychange',function(){
+    if(run&&document.visibilityState==='hidden')Y.stopSpeak();
+  });
   Y.route('/foundation',render);
   Y.Foundation={initial:initial,valid:valid,clear:clear,suggest:suggest,lesson:lesson,needsCheck:needsCheck,result:result,open:open,growth:growth};
 })(window);
